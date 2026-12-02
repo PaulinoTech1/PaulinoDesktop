@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -96,6 +97,7 @@ fun UbuntuDesktop(
     dark: Boolean,
     wide: Boolean,
     compact: Boolean,
+    short: Boolean = false,
     hardwareKeyboard: Boolean,
     loading: Boolean,
     message: String?,
@@ -142,6 +144,7 @@ fun UbuntuDesktop(
             UbuntuTopBar(
                 wide = wide,
                 compact = compact,
+                short = short,
                 overview = overview,
                 onActivities = onToggleOverview,
                 onSettings = onSettings,
@@ -157,6 +160,7 @@ fun UbuntuDesktop(
                 if (desktop) {
                     DesktopStage(
                         dark = dark,
+                        short = short,
                         loading = loading,
                         message = message,
                         dockEmpty = dockApps.isEmpty(),
@@ -202,6 +206,7 @@ fun UbuntuDesktop(
                 pinned = dockApps,
                 recent = recentApps.filter { it.key in ShellMode.taskbarRecent(dockApps.map { app -> app.key }, recentApps.map { app -> app.key }) },
                 overview = overview,
+                short = short,
                 onLaunch = onLaunch,
                 onMenu = onMenu,
                 onMove = onMoveFavorite,
@@ -215,6 +220,7 @@ fun UbuntuDesktop(
 private fun UbuntuTopBar(
     wide: Boolean,
     compact: Boolean,
+    short: Boolean,
     overview: Boolean,
     onActivities: () -> Unit,
     onSettings: () -> Unit,
@@ -233,7 +239,7 @@ private fun UbuntuTopBar(
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     val clock = if (wide) "${now.format(day)}  ${now.format(time)}" else now.format(time)
     Box(
-        modifier = Modifier.fillMaxWidth().height(if (compact) 44.dp else 48.dp).background(TopBar),
+        modifier = Modifier.fillMaxWidth().height(if (short) 40.dp else if (compact) 44.dp else 48.dp).background(TopBar),
         contentAlignment = Alignment.Center
     ) {
         if (wide) {
@@ -304,19 +310,20 @@ private fun Taskbar(
     pinned: List<LaunchableApp>,
     recent: List<LaunchableApp>,
     overview: Boolean,
+    short: Boolean,
     onLaunch: (LaunchableApp) -> Unit,
     onMenu: (LaunchableApp) -> Unit,
     onMove: (LaunchableApp, Int) -> Unit,
     onToggleOverview: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = if (short) 4.dp else 8.dp),
         shape = RoundedCornerShape(18.dp),
         color = DockColor,
         shadowElevation = 10.dp
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 6.dp),
+            modifier = Modifier.fillMaxWidth().height(if (short) 58.dp else 76.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ShowAppsButton(active = overview, onClick = onToggleOverview)
@@ -327,12 +334,12 @@ private fun Taskbar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 items(pinned, key = { "pin:${it.key}" }) { app ->
-                    TaskbarIcon(app, pinned = true, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = { onMove(app, it) })
+                    TaskbarIcon(app, short, pinned = true, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = { onMove(app, it) })
                 }
                 if (recent.isNotEmpty()) {
                     item(key = "recent-divider") { TaskbarDivider() }
                     items(recent, key = { "recent:${it.key}" }) { app ->
-                        TaskbarIcon(app, pinned = false, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = null)
+                        TaskbarIcon(app, short, pinned = false, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = null)
                     }
                 }
                 if (pinned.isEmpty()) {
@@ -359,6 +366,7 @@ private fun TaskbarDivider() {
 @Composable
 private fun TaskbarIcon(
     app: LaunchableApp,
+    short: Boolean,
     pinned: Boolean,
     onLaunch: () -> Unit,
     onMenu: () -> Unit,
@@ -386,13 +394,13 @@ private fun TaskbarIcon(
                 )
             })
             .clickable(onClick = onLaunch)
-            .padding(vertical = 4.dp)
+            .padding(vertical = if (short) 1.dp else 4.dp)
             .semantics {
                 contentDescription = if (pinned) "Launch ${app.label}. Pinned. Hold and drag to reorder." else "Launch ${app.label}. Opened recently."
             },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AppIcon(app, 36.dp)
+        AppIcon(app, if (short) 28.dp else 36.dp)
         Text(app.label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
         Box(Modifier.padding(top = 3.dp).size(width = 16.dp, height = 3.dp).background(if (pinned) Orange else Color.Transparent, RoundedCornerShape(2.dp)))
     }
@@ -425,6 +433,7 @@ private fun ShowAppsButton(active: Boolean, onClick: () -> Unit) {
 @Composable
 private fun DesktopStage(
     dark: Boolean,
+    short: Boolean,
     loading: Boolean,
     message: String?,
     dockEmpty: Boolean,
@@ -452,7 +461,7 @@ private fun DesktopStage(
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     val date = remember { DateTimeFormatter.ofPattern("EEEE, MMMM d") }
     Column(
-        modifier = modifier.desktopScrim(dark).verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 36.dp, top = 36.dp, bottom = 28.dp),
+        modifier = modifier.desktopScrim(dark).verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 36.dp, top = if (short) 16.dp else 36.dp, bottom = if (short) 12.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -754,11 +763,14 @@ private fun AppCard(
 
 @Composable
 private fun rememberNow(): LocalDateTime {
-    var now by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(Unit) {
+    var now by remember { mutableStateOf(LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)) }
+    val visible = AppVisibility.started
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        now = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
         while (true) {
-            delay(15_000)
-            now = LocalDateTime.now()
+            delay(Ticker.millisToNextMinute(System.currentTimeMillis()))
+            now = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
         }
     }
     return now
@@ -768,9 +780,12 @@ private fun rememberNow(): LocalDateTime {
 private fun rememberSessionStatus(): SessionStatus {
     val context = LocalContext.current
     var status by remember { mutableStateOf(readSessionStatus(context)) }
-    LaunchedEffect(Unit) {
+    val visible = AppVisibility.started
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        status = readSessionStatus(context)
         while (true) {
-            delay(15_000)
+            delay(30_000)
             status = readSessionStatus(context)
         }
     }

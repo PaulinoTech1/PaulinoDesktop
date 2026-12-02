@@ -19,13 +19,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
 @Composable
-fun SettingsDialog(
+internal fun SettingsDialog(
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
     sessionOn: Boolean,
     onSessionChange: (Boolean) -> Unit,
     nanoEnabled: Boolean,
     onNanoChange: (Boolean) -> Unit,
+    screenMirroring: Boolean,
+    onScreenMirroringChange: (Boolean) -> Unit,
+    hardware: HardwareSnapshot?,
+    onRefreshHardware: () -> Unit,
     folderName: String?,
     onChooseFolder: () -> Unit,
     onForgetFolder: () -> Unit,
@@ -52,6 +56,10 @@ fun SettingsDialog(
                 Text("A notification keeps Commands and the three workspace keys available while another window is focused.", style = MaterialTheme.typography.bodyMedium)
                 if (sessionOn) Button(onClick = { onSessionChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Session notification on") }
                 else OutlinedButton(onClick = { onSessionChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on session notification") }
+                Text("Screen mirroring", style = MaterialTheme.typography.titleMedium)
+                Text("For phones whose monitor only mirrors the phone screen. The desktop is laid out in landscape for the monitor, and apps you open take over the whole screen, including the monitor. It is off by default.", style = MaterialTheme.typography.bodyMedium)
+                if (screenMirroring) Button(onClick = { onScreenMirroringChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Screen mirroring on") }
+                else OutlinedButton(onClick = { onScreenMirroringChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on screen mirroring") }
                 Text("Files", style = MaterialTheme.typography.titleMedium)
                 Text(folderName ?: "No folder chosen.", style = MaterialTheme.typography.bodyMedium)
                 OutlinedButton(onClick = onChooseFolder, modifier = Modifier.fillMaxWidth()) { Text("Choose a folder") }
@@ -64,6 +72,13 @@ fun SettingsDialog(
                 if (nanoEnabled) Button(onClick = { onNanoChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Gemini Nano on") }
                 else OutlinedButton(onClick = { onNanoChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on Gemini Nano") }
                 if (nanoEnabled) OutlinedButton(onClick = onTryNano, modifier = Modifier.fillMaxWidth()) { Text("Try Gemini Nano again") }
+                Text("This device", style = MaterialTheme.typography.titleMedium)
+                Text("Read from this phone when Settings opens. It stays on the device.", style = MaterialTheme.typography.bodySmall)
+                if (hardware == null) Text("Reading…", style = MaterialTheme.typography.bodyMedium)
+                else HardwareFormat.lines(hardware).forEach { (label, value) ->
+                    Text("$label: $value", style = MaterialTheme.typography.bodyMedium)
+                }
+                OutlinedButton(onClick = onRefreshHardware, modifier = Modifier.fillMaxWidth()) { Text("Refresh device info") }
                 Text("Apps that do not advertise a launcher icon stay hidden. Keyboard shortcuts work while this window is focused. The session notification is the control that works from another window.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
             }

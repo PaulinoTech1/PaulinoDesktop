@@ -10,6 +10,7 @@ data class SessionPrefs(
     val displayId: Int?,
     val sessionOn: Boolean,
     val nanoEnabled: Boolean,
+    val screenMirroring: Boolean,
     val folderUri: String?,
     val folderName: String?
 )
@@ -18,6 +19,7 @@ private val Context.sessionStore by preferencesDataStore(name = "session")
 private val displayKey = stringPreferencesKey("external_display")
 private val sessionKey = stringPreferencesKey("session_on")
 private val nanoKey = stringPreferencesKey("nano_enabled")
+private val mirrorKey = stringPreferencesKey("screen_mirroring")
 private val folderUriKey = stringPreferencesKey("folder_uri")
 private val folderNameKey = stringPreferencesKey("folder_name")
 
@@ -27,6 +29,7 @@ class SessionStore(private val context: Context) {
             displayId = stored[displayKey]?.toIntOrNull(),
             sessionOn = stored[sessionKey] == "true",
             nanoEnabled = stored[nanoKey] == "true",
+            screenMirroring = stored[mirrorKey] == "true",
             folderUri = stored[folderUriKey],
             folderName = stored[folderNameKey]
         )
@@ -42,6 +45,10 @@ class SessionStore(private val context: Context) {
 
     suspend fun setNano(on: Boolean) {
         context.sessionStore.edit { it[nanoKey] = if (on) "true" else "false" }
+    }
+
+    suspend fun setScreenMirroring(on: Boolean) {
+        context.sessionStore.edit { it[mirrorKey] = if (on) "true" else "false" }
     }
 
     suspend fun setFolder(uri: String?, name: String?) {

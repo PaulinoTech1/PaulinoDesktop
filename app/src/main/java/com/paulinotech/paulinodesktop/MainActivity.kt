@@ -54,6 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
+import android.content.pm.ActivityInfo
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,6 +100,10 @@ class MainActivity : ComponentActivity() {
     private val nano = NanoClient()
     private var nanoEnabled by mutableStateOf(false)
     private var nanoPrepareJob: Job? = null
+    private var screenMirroring by mutableStateOf(false)
+    private var prefsLoaded = false
+    private var hardware by mutableStateOf<HardwareSnapshot?>(null)
+    private val catalogCache = ConcurrentHashMap<String, CachedApp>()
     private var nanoMatch by mutableStateOf<NanoMatch?>(null)
     private var nanoBusy by mutableStateOf(false)
     private var nanoJob: Job? = null
@@ -161,6 +168,7 @@ class MainActivity : ComponentActivity() {
             query = it.getString("query").orEmpty()
             selectedIndex = it.getInt("selectedIndex")
             overviewOpen = it.getBoolean("overviewOpen")
+            settingsOpen = it.getBoolean("settingsOpen")
         }
         if (hardwareKeyboard()) {
             window.setSoftInputMode(
@@ -225,6 +233,12 @@ class MainActivity : ComponentActivity() {
                     rememberedDisplayId = prefs.displayId
                     sessionOn = prefs.sessionOn
                     applyNanoEnabled(prefs.nanoEnabled)
+                    val mirrorChanged = screenMirroring != prefs.screenMirroring
+                    applyScreenMirroring(prefs.screenMirroring)
+                    if (!prefsLoaded || mirrorChanged) {
+                        prefsLoaded = true
+                        scanDisplays()
+                    }
                     val changed = folderUri != prefs.folderUri
                     folderUri = prefs.folderUri
                     folderName = prefs.folderName
@@ -271,7 +285,8 @@ class MainActivity : ComponentActivity() {
             ) {
                 BoxWithConstraints {
                     val compact = maxWidth < 480.dp
-                    val wide = maxWidth >= 720.dp
+                    val wide = ScreenMirror.useDesktopLayout(maxWidth.value, maxHeight.value, screenMirroring)
+                    val short = ScreenMirror.shortChrome(maxHeight.value, screenMirroring)
                     SideEffect { wideLayout = wide }
                     val hardwareKeyboard = LocalConfiguration.current.keyboard != Configuration.KEYBOARD_NOKEYS
                     val showProfiles = apps.map { it.user }.distinct().size > 1
@@ -282,9 +297,10 @@ class MainActivity : ComponentActivity() {
                         dark = dark,
                         wide = wide,
                         compact = compact,
+                        short = short,
                         hardwareKeyboard = hardwareKeyboard,
                         loading = loading,
-                        message = message,
+                        message = message ?: ScreenMirror.statusLine(screenMirroring),
                         query = query,
                         onQueryChange = { query = it; selectedIndex = 0 },
                         visible = visible,
@@ -348,6 +364,9 @@ class MainActivity : ComponentActivity() {
                     if (suggestionKey != key) return@LaunchedEffect
                     val id = NanoCommands.suggestedWorkspace(raw, choices.map { NanoChoice(it.id, it.id) } + workspaceProfiles.map { NanoChoice(it.id, it.name) })
                     workspaceSuggestion = workspaceProfiles.firstOrNull { it.id == id && it.appKeys.isNotEmpty() }
+                }
+                LaunchedEffect(settingsOpen) {
+                    if (settingsOpen) readHardware()
                 }
                 if (paletteOpen) {
                     CommandPalette(
@@ -419,6 +438,10 @@ class MainActivity : ComponentActivity() {
                         onSessionChange = ::setSession,
                         nanoEnabled = nanoEnabled,
                         onNanoChange = ::setNano,
+                        screenMirroring = screenMirroring,
+                        onScreenMirroringChange = ::saveScreenMirroring,
+                        hardware = hardware,
+                        onRefreshHardware = { scope.launch { readHardware() } },
                         folderName = folderName,
                         onChooseFolder = { settingsOpen = false; folderPicker.launch(null) },
                         onForgetFolder = ::forgetFolder,
@@ -584,6 +607,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        AppVisibility.started = true
         getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
         scanDisplays()
         getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
@@ -593,6 +617,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        AppVisibility.started = false
         getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
         getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         launcherApps.unregisterCallback(changes)
@@ -617,6 +642,7 @@ class MainActivity : ComponentActivity() {
         outState.putString("query", query)
         outState.putInt("selectedIndex", selectedIndex)
         outState.putBoolean("overviewOpen", overviewOpen)
+        outState.putBoolean("settingsOpen", settingsOpen)
     }
 
     override fun onDestroy() {
@@ -627,20 +653,34 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         val request = ++generation
         scope.launch {
-            loading = true
+            if (apps.isEmpty()) loading = true
             try {
+                val iconPx = HardwareReader.iconSizePx(applicationContext)
                 val loaded = withContext(Dispatchers.IO) {
-                    launcherApps.profiles.flatMap { user ->
+                    val seen = HashSet<String>()
+                    val list = launcherApps.profiles.flatMap { user ->
                         try {
                             launcherApps.getActivityList(null, user).map { info ->
-                                val icon = try { info.getIcon(0)?.toBitmap(96, 96)?.asImageBitmap() } catch (_: RuntimeException) { null }
-                                LaunchableApp(info.label.toString(), info.componentName, user, icon, profileLabel(user))
+                                val key = "${user.hashCode()}:${info.componentName.flattenToString()}"
+                                val stamp = apkStamp(info)
+                                seen += key
+                                val cached = catalogCache[key]
+                                if (cached != null && cached.stamp == stamp) cached.app
+                                else {
+                                    val icon = try { info.getIcon(0)?.toBitmap(iconPx, iconPx)?.asImageBitmap() } catch (_: RuntimeException) { null }
+                                    val app = LaunchableApp(info.label.toString(), info.componentName, user, icon, profileLabel(user))
+                                    catalogCache[key] = CachedApp(stamp, app)
+                                    app
+                                }
                             }
                         } catch (_: SecurityException) { emptyList() }
                     }
+                    catalogCache.keys.retainAll(seen)
+                    list
                 }
                 if (request == generation) {
-                    apps = loaded.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+                    val sorted = loaded.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+                    if (sorted != apps) apps = sorted
                     message = null
                 }
             } catch (error: RuntimeException) {
@@ -649,6 +689,33 @@ class MainActivity : ComponentActivity() {
                 if (request == generation) loading = false
             }
         }
+    }
+
+    private fun apkStamp(info: android.content.pm.LauncherActivityInfo): Long = try {
+        File(info.applicationInfo.sourceDir).lastModified()
+    } catch (_: RuntimeException) {
+        0L
+    }
+
+    private fun applyScreenMirroring(on: Boolean) {
+        screenMirroring = on
+        val wanted = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (requestedOrientation != wanted) requestedOrientation = wanted
+    }
+
+    private fun saveScreenMirroring(on: Boolean) {
+        scope.launch {
+            try {
+                sessionStore.setScreenMirroring(on)
+            } catch (error: RuntimeException) {
+                message = "Could not save the screen mirroring setting: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private suspend fun readHardware() {
+        val currentDisplay = display?.displayId ?: Display.DEFAULT_DISPLAY
+        hardware = withContext(Dispatchers.IO) { HardwareReader.read(applicationContext, currentDisplay) }
     }
 
     private fun profileLabel(user: UserHandle): String {
@@ -716,6 +783,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun displayTiles(count: Int): List<Rect> {
+        if (screenMirroring) return emptyList()
         val frame = frameOf(targetDisplayId()) ?: return emptyList()
         return WindowLayout.tiles(frame.left, frame.top, frame.right, frame.bottom, count).map {
             Rect(it.left, it.top, it.right, it.bottom)
@@ -723,6 +791,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun centeredBounds(): Rect? {
+        if (screenMirroring) return null
         val frame = frameOf(targetDisplayId()) ?: return null
         val tile = WindowLayout.centered(frame.left, frame.top, frame.right, frame.bottom)
         return Rect(tile.left, tile.top, tile.right, tile.bottom)
@@ -731,7 +800,8 @@ class MainActivity : ComponentActivity() {
     private fun targetDisplayId(): Int = DisplayTarget.choose(
         display?.displayId ?: Display.DEFAULT_DISPLAY,
         rememberedDisplayId,
-        connectedDisplays
+        connectedDisplays,
+        screenMirroring
     )
 
     private fun targetIsExternal(): Boolean = targetDisplayId() != Display.DEFAULT_DISPLAY
@@ -757,6 +827,7 @@ class MainActivity : ComponentActivity() {
         val manager = getSystemService(DisplayManager::class.java) ?: return
         val displays = manager.displays.toList()
         connectedDisplays = displays.map { it.displayId }.toSet()
+        if (screenMirroring || !prefsLoaded) return
         val external = displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
         if (external != null) {
             if (externalMissing) message = "The monitor is back."
@@ -1196,6 +1267,8 @@ private sealed class OpenResult {
 }
 
 private data class NanoMatch(val query: String, val result: PaletteResult)
+
+private data class CachedApp(val stamp: Long, val app: LaunchableApp)
 
 data class LaunchableApp(
     val label: String,
