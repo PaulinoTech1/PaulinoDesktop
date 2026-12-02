@@ -67,7 +67,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.google.mlkit.common.MlKit
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -99,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private var paletteQuery by mutableStateOf("")
     private var paletteIndex by mutableStateOf(0)
     private val nano = NanoClient()
+    private val mlKitGate = MlKitInitGate()
+    private val mlKitLock = Mutex()
     private var nanoEnabled by mutableStateOf(false)
     private var nanoPrepareJob: Job? = null
     private var screenMirroring by mutableStateOf(false)
@@ -215,6 +220,12 @@ class MainActivity : ComponentActivity() {
         workspaceRepository = WorkspaceRepository(applicationContext)
         appearanceRepository = AppearanceRepository(applicationContext)
         sessionStore = SessionStore(applicationContext)
+        // The hardware scan comes first. ML Kit is initialized only after it, and only if on-device AI is turned on.
+        scope.launch {
+            withContext(Dispatchers.Default) { detectedTier.name }
+            mlKitGate.scanFinished()
+            if (nanoEnabled) prepareNano(restart = true)
+        }
         scope.launch {
             try {
                 favoriteRepository.favorites.collect { favoriteKeys = it }
@@ -1101,6 +1112,7 @@ class MainActivity : ComponentActivity() {
     private fun applyNanoEnabled(on: Boolean) {
         val was = nanoEnabled
         nanoEnabled = on
+        mlKitGate.setOptedIn(on)
         if (on) {
             if (!was) prepareNano(restart = true)
         } else if (was) {
@@ -1109,10 +1121,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun prepareNano(restart: Boolean) {
-        if (!NanoSwitch.mayPrepare(nanoEnabled)) return
+        if (!NanoSwitch.mayPrepare(nanoEnabled) || !mlKitGate.mayInitialize()) return
         if (!restart && nanoPrepareJob?.isActive == true) return
         nanoPrepareJob?.cancel()
-        nanoPrepareJob = scope.launch { nano.prepare() }
+        nanoPrepareJob = scope.launch {
+            if (ensureMlKit()) nano.prepare()
+        }
+    }
+
+    /** ML Kit has no automatic start-up here. This is the only place it is initialized, once, off the main thread. */
+    private suspend fun ensureMlKit(): Boolean = mlKitLock.withLock {
+        if (!mlKitGate.mayInitialize()) return@withLock false
+        if (mlKitGate.shouldInitializeNow()) {
+            try {
+                withContext(Dispatchers.Default) { MlKit.initialize(applicationContext) }
+                mlKitGate.markInitialized()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: RuntimeException) {
+                nano.markFailed(error.message ?: error.javaClass.simpleName)
+                return@withLock false
+            }
+        }
+        true
     }
 
     private fun stopNano() {

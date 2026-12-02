@@ -30,6 +30,14 @@ Icon size depends on screen density because a smaller bitmap would look blurry o
 - **Gemini Nano switched off.** The palette no longer builds its result list on each keystroke for a Nano check that cannot run, and turning the switch off tears Nano down only if it was on.
 - **Already in place and checked.** Display, clipboard, and launcher callbacks are registered in `onStart` and removed in `onStop`. Icon decoding runs off the main thread. The coroutine scope is cancelled in `onDestroy`. There are no continuous animations.
 
+- **ML Kit starts only when asked.** ML Kit used to start its init provider with every launch, even with Gemini Nano off. That provider is now removed in the app manifest. The app calls `MlKit.initialize` itself, once, off the main thread, and only when two things are true: the hardware scan has finished, and On-device AI is turned on in Settings. The scan is the tier detection that reads RAM, cores, and the low-RAM flag, and it runs at launch on a background thread. If On-device AI is switched on later, ML Kit is initialized then, and still not before the scan has finished. With the switch off (the default) ML Kit is never initialized and no ML Kit work runs. Turning the switch off cancels any pending model check or download call. ML Kit cannot be shut down once it has started, so it stays loaded but idle until the process ends. The ordering rule is `MlKitInitGate` and it has unit tests. Its component discovery service entry stays in the manifest. It is a passive entry that does nothing until ML Kit is initialized.
+
+## Baseline profile
+
+`app/src/main/baseline-prof.txt` is a hand-built baseline profile. It was not recorded on a device. It was generated from the compiled release dex of this app. It lists every method of the classes that run while the desktop starts and draws: the activity, the desktop composables and their lambdas, the stores and repositories, the icon cache, the hardware scan, and the notification listener. These are marked hot, startup, and post-startup. The command palette, settings, workspace dialogs, hardware text, and folder listing are marked hot only. Gemini Nano classes are left out. The entries are literal method signatures, because wildcard entries are only expanded when R8 runs and this build does not run R8. The Android Gradle plugin merges this file with the profiles that the Compose and AndroidX libraries ship and packs the result into release builds as `assets/dexopt/baseline.prof` and `baseline.profm`. Debug builds do not include it. Checked in `app-release-unsigned.apk`: `baseline.prof` is 12,592 bytes (12,249 bytes from libraries alone) and `baseline.profm` is 756 bytes. The profile has not been measured on a device, and no startup improvement is claimed.
+
+What still needs a device: a recorded profile. A Macrobenchmark or `androidx.baselineprofile` module can exercise the real launch, scrolling, and the command palette on a phone or emulator, and would replace the static list with the methods that actually run. The static profile also goes stale as code changes and should be regenerated or replaced then.
+
 ## Hardware tiers
 
 The app sorts the phone into one of four tiers from specs it reads locally. The tiers are this app's own and are not official Android or vendor device classes. They use total RAM, the low-RAM flag, and CPU core count only. They never use the maker, brand, or model name. All sizes are in GiB (1 GiB = 1,073,741,824 bytes). Android reports total RAM a little under the marketing figure because some memory is reserved, so a phone sold as 6 GB can read about 5.5 GiB and fall in Moderate.
@@ -49,8 +57,9 @@ Settings, under This device, shows the detected tier with its reason, for exampl
 
 ## Measured
 
-- Debug APK size: 39,226,406 bytes before the screen mirroring and device-section pass, 39,272,034 bytes after it, 39,297,978 bytes after the hardware tiers, 39,304,794 bytes after the shared-budget pass, and 39,320,738 bytes after the icon cache, notification listener, and stable-inputs pass (15,944 bytes more than the previous build). The increases are new code. No pass has reduced size. Release minification is not enabled and was not measured.
-- Unit tests: 76 pass. They add the bounded cache, label cache, and debouncer. They also cover the clock interval, the tier rules and their boundaries, the shared budget, density-based icon sizing and its cap, the clipboard limit, the layout rules for screen mirroring, and the device formatting.
+- Debug APK size: 39,226,406 bytes before the screen mirroring and device-section pass, 39,272,034 bytes after it, 39,297,978 bytes after the hardware tiers, 39,304,794 bytes after the shared-budget pass, and 39,320,738 bytes after the icon cache, notification listener, and stable-inputs pass (15,944 bytes more than the previous build). The increases are new code. No pass has reduced size. Release minification is not enabled.
+- Release APK (`app-release-unsigned.apk`, no minification): 29,691,097 bytes, including the baseline profile. Debug APK after the ML Kit start-up change and the profile: 39,326,742 bytes (6,004 bytes more than 39,320,738). The increase is the new gate and its wiring.
+- Unit tests: 84 pass, 8 of them new for the ML Kit ordering rule. They add the bounded cache, label cache, and debouncer. They also cover the clock interval, the tier rules and their boundaries, the shared budget, density-based icon sizing and its cap, the clipboard limit, the layout rules for screen mirroring, and the device formatting.
 
 ## Not measured
 
@@ -58,5 +67,4 @@ No startup, frame-time, search-latency, memory, or battery measurements have bee
 
 ## Left alone
 
-- ML Kit starts a small init provider with the app even while Gemini Nano is off. Removing it would mean initializing ML Kit by hand, which cannot be checked without a device that has Nano.
 - Clipboard entries are not length-limited, because cutting an entry would break copying it back.

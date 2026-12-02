@@ -42,6 +42,10 @@ internal class NanoClient {
         }
     }
 
+    fun markFailed(detail: String) {
+        phase = NanoPhase.Failed(detail)
+    }
+
     fun reset() {
         model = null
         phase = NanoPhase.Checking
