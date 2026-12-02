@@ -7,9 +7,6 @@ import androidx.compose.runtime.setValue
 /** True between onStart and onStop. Clock and status polling pause while the app is not visible. */
 internal object AppVisibility {
     var started by mutableStateOf(false)
-
-    /** How often the battery and network status are read. The hardware tier sets it. */
-    var statusPollMs by mutableStateOf(30_000L)
 }
 
 internal object Ticker {

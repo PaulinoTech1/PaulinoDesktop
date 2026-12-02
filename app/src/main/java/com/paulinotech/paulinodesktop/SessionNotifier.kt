@@ -13,15 +13,19 @@ internal object SessionActions {
     const val WORKSPACE = "com.paulinotech.paulinodesktop.SESSION_WORKSPACE"
     const val EXTRA_INDEX = "index"
     private const val CHANNEL = "session"
+    private var channelMade = false
 
     fun show(context: Context, names: List<String>) {
         val manager = NotificationManagerCompat.from(context)
-        manager.createNotificationChannel(
-            NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
-                .setName("Desktop session")
-                .setDescription("Commands and workspaces while another window is focused")
-                .build()
-        )
+        if (!channelMade) {
+            manager.createNotificationChannel(
+                NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
+                    .setName("Desktop session")
+                    .setDescription("Commands and workspaces while another window is focused")
+                    .build()
+            )
+            channelMade = true
+        }
         val open = activityIntent(context, "open")
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)

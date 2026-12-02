@@ -26,8 +26,20 @@ internal enum class TierChoice(val label: String, val stored: String, val tier: 
     }
 }
 
-/** What a tier costs. Only cost changes between tiers, never which features exist. */
-internal data class TierBudget(val iconPx: Int, val statusPollMs: Long, val clipLimit: Int, val nanoNotRecommended: Boolean)
+/**
+ * The resource budget is the same on every tier. A stronger phone is not a reason to spend more.
+ * Icons are decoded for the size they are drawn at on this screen, never from the tier.
+ */
+internal object ResourceBudget {
+    /** The largest icon the app draws, in dp. */
+    const val ICON_DP = 48
+    /** Icons never decode above this, which is the 3x density size of the largest icon. */
+    const val ICON_MAX_PX = 144
+    const val CLIP_LIMIT = 4
+
+    fun iconPx(density: Float): Int =
+        Math.ceil((ICON_DP * density).toDouble()).toInt().coerceIn(ICON_DP, ICON_MAX_PX)
+}
 
 internal object TierClassifier {
     private const val GIB = 1024L * 1024 * 1024
@@ -66,13 +78,8 @@ internal object TierClassifier {
 internal object TierPolicy {
     fun effective(choice: TierChoice, detected: HardwareTier): HardwareTier = choice.tier ?: detected
 
-    fun budget(tier: HardwareTier): TierBudget = when (tier) {
-        HardwareTier.MINIMUM -> TierBudget(iconPx = 48, statusPollMs = 60_000L, clipLimit = 4, nanoNotRecommended = true)
-        HardwareTier.MODERATE -> TierBudget(iconPx = 72, statusPollMs = 45_000L, clipLimit = 6, nanoNotRecommended = false)
-        HardwareTier.OLDER_FLAGSHIP -> TierBudget(iconPx = 96, statusPollMs = 30_000L, clipLimit = 8, nanoNotRecommended = false)
-        HardwareTier.MODERN_FLAGSHIP -> TierBudget(iconPx = 96, statusPollMs = 30_000L, clipLimit = 8, nanoNotRecommended = false)
-    }
-
+    /** Gemini Nano stays off by default and user-controlled on every tier. Settings only notes it on the smallest tier. */
+    fun nanoNotRecommended(tier: HardwareTier): Boolean = tier == HardwareTier.MINIMUM
     /** The Settings line: the tier in use, and the detected tier when the user chose another one. */
     fun summary(choice: TierChoice, specs: TierSpecs): String {
         val detected = TierClassifier.classify(specs)

@@ -1,38 +1,61 @@
 # Performance
 
-The aim is to keep every feature and use as little CPU, memory, and battery as practical. These are the changes made so far and what was measured.
+The rule is that powerful hardware is not a license to spend more. Every tier gets the same efficient baseline, and every feature works on every tier. The device tiers below are detected and shown, but they do not loosen any budget.
 
-## Changes
+## Shared budget on every tier
 
-- **App catalog reload.** Every return to the foreground used to rebuild the whole catalog and decode every icon again. The catalog now keeps each app, label, and icon in a cache keyed by the app's component, user profile, and the modified time of its APK. A return to the foreground lists the apps again but decodes icons only for new or updated apps. Entries for removed apps are dropped. The app list is replaced only when it really changed, so an unchanged catalog does not recompose the screen. The loading indicator shows only while the list is empty.
-- **Icon size.** Icons are decoded at a size set by the hardware tier (48, 72, or 96 px). See Hardware tiers below.
-- **Clock.** The top bar and desktop clock ticked every 15 seconds and replaced its state each time. It now ticks at the start of each minute and keeps the value truncated to the minute.
-- **Background work.** The clock and the battery and network status ticks now pause while the app is not visible (between `onStop` and `onStart`). Before, they kept running in the background. The status poll interval is set by the hardware tier, 30 to 60 seconds instead of every 15.
-- **Gemini Nano.** It does no work until you turn it on in Settings (see README.md).
+| Resource | Budget on every tier |
+| --- | --- |
+| Icon decode size | The size drawn on this screen: the largest icon is 48 dp, so `ceil(48 dp x screen density)` px, never below 48 px and never above 144 px. Icons are decoded once per catalog change. |
+| Battery and network status | No timer and no polling. The app listens for battery changes and default-network changes, and only while it is visible. |
+| Clock | Updates once at the start of each minute, and only while the app is visible. |
+| Clipboard history | 4 entries, newest first, in memory only. |
+| Gemini Nano | Off by default. No check, download, or call until you turn it on. |
+
+Icon size depends on screen density because a smaller bitmap would look blurry on a dense screen. It does not depend on the tier. The 144 px cap is the 3x-density size of the largest icon, so a denser screen draws a slightly scaled icon rather than decoding a larger bitmap.
+
+## What was optimized
+
+- **App catalog reload.** Every return to the foreground used to rebuild the whole catalog and decode every icon again. The catalog now keeps each app, label, and icon in a cache keyed by the app's component, user profile, icon size, and the modified time of its APK. A return to the foreground lists the apps again but decodes icons only for new or updated apps. Entries for removed apps are dropped. The app list is replaced only when it really changed, so an unchanged catalog does not recompose the screen. The loading indicator shows only while the list is empty. The profile label is read once per profile, not once per app.
+- **Package change bursts.** Launcher callbacks wait 300 ms and replace any load still running, so installing or updating an app starts one reload and not several.
+- **Status.** Battery and network status used to be read on a timer. It is now driven by the system's battery broadcast and default-network callback, registered when the app becomes visible and removed when it stops. With nothing changing, nothing runs.
+- **Clock.** It ticked every 15 seconds and replaced its state each time. It now ticks at the start of each minute, keeps the value truncated to the minute, and pauses while the app is not visible.
+- **Recomposition.** The app list for the grid, the dock apps, the recent apps, and the profile check are computed once per change in their inputs and not on every recomposition.
+- **Command palette.** Building the palette rows allocates a closure per app. The last result is reused until the query, apps, favorites, or workspaces change.
+- **Drawing.** The wallpaper and the desktop veil build their gradients once per size and not on each draw.
+- **Session notification.** It is posted again only when its labels change, and its channel is created once per process.
+- **Posted notifications list.** The list state is replaced only when its content changes, and the listener keeps one handler.
+- **Orientation.** The orientation request is made only when it changes, not on every settings update.
+- **Gemini Nano switched off.** The palette no longer builds its result list on each keystroke for a Nano check that cannot run, and turning the switch off tears Nano down only if it was on.
 - **Already in place and checked.** Display, clipboard, and launcher callbacks are registered in `onStart` and removed in `onStop`. Icon decoding runs off the main thread. The coroutine scope is cancelled in `onDestroy`. There are no continuous animations.
 
 ## Hardware tiers
 
-The app sorts the phone into one of four tiers from specs it reads locally, and the tier sets a resource budget. The tiers are this app's own and are not official Android or vendor device classes. They use total RAM, the low-RAM flag, and CPU core count only. They never use the maker, brand, or model name, so a phone from any maker lands in the same tier as another phone with the same specs. All sizes are in GiB (1 GiB = 1,073,741,824 bytes). Android reports total RAM a little under the marketing figure because some memory is reserved, so a phone sold as 6 GB can read about 5.5 GiB and fall in Moderate. The override in Settings covers that case.
+The app sorts the phone into one of four tiers from specs it reads locally. The tiers are this app's own and are not official Android or vendor device classes. They use total RAM, the low-RAM flag, and CPU core count only. They never use the maker, brand, or model name. All sizes are in GiB (1 GiB = 1,073,741,824 bytes). Android reports total RAM a little under the marketing figure because some memory is reserved, so a phone sold as 6 GB can read about 5.5 GiB and fall in Moderate.
 
-Every feature is available on every tier. A tier changes only what the app spends.
-
-| Tier | Detected when | Icon size | Status poll | Clipboard history | Gemini Nano |
-| --- | --- | --- | --- | --- | --- |
-| Minimum | Low-RAM device, or total RAM under 4 GiB, or 4 or fewer cores | 48 px | 60 s | 4 entries | Off by default. Settings notes it is not recommended. You can still turn it on. |
-| Moderate | Total RAM 4 GiB to under 6 GiB (also used when RAM reads as unknown) | 72 px | 45 s | 6 entries | Off by default, you choose |
-| Older flagship | Total RAM 6 GiB to under 10 GiB | 96 px | 30 s | 8 entries | Off by default, you choose |
-| Modern flagship | Total RAM 10 GiB or more | 96 px | 30 s | 8 entries | Off by default, you choose |
+| Tier | Detected when |
+| --- | --- |
+| Minimum | Low-RAM device, or total RAM under 4 GiB, or 4 or fewer cores |
+| Moderate | Total RAM 4 GiB to under 6 GiB (also used when RAM reads as unknown) |
+| Older flagship | Total RAM 6 GiB to under 10 GiB |
+| Modern flagship | Total RAM 10 GiB or more |
 
 Rules are checked in this order: low-RAM flag, then 4 or fewer cores, then unknown RAM (Moderate), then the RAM bands. Android version and the app heap limit are shown in Settings but do not change the tier.
 
-Settings, under This device, shows the detected tier with its reason, for example "Moderate: 5.5 GiB RAM, 8 cores". A Hardware tier row lets you pick Auto or one of the four tiers. The pick is saved on the phone and its budget is applied at once. The default is Auto.
+The tier changes one thing: on Minimum, Settings notes that on-device AI is not recommended, because the on-device model needs memory a small phone does not have to spare. You can still turn it on. It changes no icon size, timer, or history length, and no feature is withheld on any tier.
+
+Settings, under This device, shows the detected tier with its reason, for example "Moderate: 5.5 GiB RAM, 8 cores". A Hardware tier row lets you pick Auto or one of the four tiers. The pick is saved on the phone. The default is Auto.
 
 ## Measured
 
-- Debug APK size: 39,226,406 bytes before the screen mirroring and device-section pass, 39,272,034 bytes after it, and 39,297,978 bytes after the hardware tiers (25,944 bytes more than the previous build). The increases are new code. No pass has reduced size. Release minification is not enabled and was not measured.
-- Unit tests: 62 pass. They cover the clock interval, the tier rules and their boundaries, the tier budgets and override, the layout rules for screen mirroring, and the device formatting.
+- Debug APK size: 39,226,406 bytes before the screen mirroring and device-section pass, 39,272,034 bytes after it, 39,297,978 bytes after the hardware tiers, and 39,304,794 bytes after this pass (6,816 bytes more than the previous build). The increases are new code. No pass has reduced size. Release minification is not enabled and was not measured.
+- Unit tests: 66 pass. They cover the clock interval, the tier rules and their boundaries, the shared budget, density-based icon sizing and its cap, the clipboard limit, the layout rules for screen mirroring, and the device formatting.
 
 ## Not measured
 
-No startup, frame-time, search-latency, memory, or battery measurements have been collected, so no performance claims are made. The catalog cache has not been profiled on a phone.
+No startup, frame-time, search-latency, memory, or battery measurements have been collected, so no performance claims are made. The catalog cache, the event-driven status, and the memoized lists have not been profiled on a phone.
+
+## Left alone
+
+- ML Kit starts a small init provider with the app even while Gemini Nano is off. Removing it would mean initializing ML Kit by hand, which cannot be checked without a device that has Nano.
+- Clipboard entries are not length-limited, because cutting an entry would break copying it back.

@@ -36,14 +36,34 @@ class HardwareTierTest {
         assertEquals(HardwareTier.MINIMUM, TierClassifier.classify(TierSpecs(0L, true, 8)))
     }
 
-    @Test fun budgetsOnlyGrowWithTheTier() {
-        val budgets = HardwareTier.entries.map(TierPolicy::budget)
-        assertEquals(listOf(48, 72, 96, 96), budgets.map { it.iconPx })
-        assertEquals(listOf(60_000L, 45_000L, 30_000L, 30_000L), budgets.map { it.statusPollMs })
-        assertEquals(listOf(4, 6, 8, 8), budgets.map { it.clipLimit })
-        assertEquals(listOf(true, false, false, false), budgets.map { it.nanoNotRecommended })
+    @Test fun everyTierSharesTheSameBudget() {
+        assertEquals(4, ResourceBudget.CLIP_LIMIT)
+        assertEquals(144, ResourceBudget.ICON_MAX_PX)
     }
 
+    @Test fun iconsDecodeForTheDensityNotTheTier() {
+        assertEquals(48, ResourceBudget.iconPx(1.0f))
+        assertEquals(72, ResourceBudget.iconPx(1.5f))
+        assertEquals(96, ResourceBudget.iconPx(2.0f))
+        assertEquals(132, ResourceBudget.iconPx(2.75f))
+        assertEquals(144, ResourceBudget.iconPx(3.0f))
+    }
+
+    @Test fun iconsNeverDecodeAboveTheCapOrBelowTheDrawnSize() {
+        assertEquals(144, ResourceBudget.iconPx(4.0f))
+        assertEquals(144, ResourceBudget.iconPx(10.0f))
+        assertEquals(48, ResourceBudget.iconPx(0.5f))
+    }
+
+    @Test fun nanoNoteAppearsOnlyOnTheMinimumTier() {
+        assertEquals(listOf(true, false, false, false), HardwareTier.entries.map(TierPolicy::nanoNotRecommended))
+    }
+
+    @Test fun clipboardKeepsOnlyTheSharedLimit() {
+        val buffer = ClipBuffer()
+        (1..9).forEach { buffer.add("clip $it") }
+        assertEquals(listOf("clip 9", "clip 8", "clip 7", "clip 6"), buffer.snapshot())
+    }
     @Test fun autoUsesTheDetectedTierAndAChoiceOverridesIt() {
         assertEquals(HardwareTier.MODERATE, TierPolicy.effective(TierChoice.AUTO, HardwareTier.MODERATE))
         assertEquals(HardwareTier.MINIMUM, TierPolicy.effective(TierChoice.MINIMUM, HardwareTier.MODERN_FLAGSHIP))

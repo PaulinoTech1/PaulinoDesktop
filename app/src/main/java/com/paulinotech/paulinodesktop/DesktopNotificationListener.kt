@@ -19,7 +19,8 @@ internal object PostedNotes {
     fun replace(items: List<Pair<PostedNote, PendingIntent?>>) {
         opens.clear()
         items.forEach { opens[it.first.key] = it.second }
-        current = items.map { it.first }
+        val notes = items.map { it.first }
+        if (notes != current) current = notes
     }
 
     fun open(key: String) {
@@ -32,6 +33,8 @@ internal object PostedNotes {
 }
 
 class DesktopNotificationListener : NotificationListenerService() {
+    private val main = Handler(Looper.getMainLooper())
+
     override fun onListenerConnected() = publish()
     override fun onNotificationPosted(sbn: StatusBarNotification) = publish()
     override fun onNotificationRemoved(sbn: StatusBarNotification) = publish()
@@ -56,6 +59,6 @@ class DesktopNotificationListener : NotificationListenerService() {
         } catch (_: SecurityException) {
             emptyList()
         }
-        Handler(Looper.getMainLooper()).post { PostedNotes.replace(items) }
+        main.post { PostedNotes.replace(items) }
     }
 }

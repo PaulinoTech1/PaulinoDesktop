@@ -13,14 +13,15 @@ class SessionToolsTest {
         assertEquals(0, DisplayTarget.choose(activityDisplayId = 0, remembered = 3, connected = setOf(0)))
     }
 
-    @Test fun clipboardKeepsTheNewestEightAndDropsDuplicates() {
+    @Test fun clipboardKeepsTheNewestFourAndDropsDuplicates() {
         val buffer = ClipBuffer()
         repeat(9) { buffer.add("clip $it") }
-        buffer.add("clip 4")
+        buffer.add("clip 6")
         val saved = buffer.snapshot()
-        assertEquals(8, saved.size)
-        assertEquals("clip 4", saved.first())
+        assertEquals(ResourceBudget.CLIP_LIMIT, saved.size)
+        assertEquals("clip 6", saved.first())
         assertEquals("clip 8", saved[1])
+        assertEquals(listOf("clip 6", "clip 8", "clip 7", "clip 5"), saved)
     }
 
     @Test fun oneWindowIsCenteredInsideTheDisplay() {

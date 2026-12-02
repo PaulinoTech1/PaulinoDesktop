@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -155,13 +156,16 @@ class MainActivity : ComponentActivity() {
     private val searchFocus = FocusRequester()
     private val paletteFocus = FocusRequester()
     private var generation = 0
+    private var refreshJob: Job? = null
+    private var orientationRequested: Int? = null
+    private var sessionNames: List<String>? = null
 
     private val changes = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = refresh()
-        override fun onPackageAdded(packageName: String, user: UserHandle) = refresh()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = refresh()
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh()
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refresh()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = refreshSoon()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = refreshSoon()
+        override fun onPackageChanged(packageName: String, user: UserHandle) = refreshSoon()
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refreshSoon()
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = refreshSoon()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -292,10 +296,16 @@ class MainActivity : ComponentActivity() {
                     val short = ScreenMirror.shortChrome(maxHeight.value, screenMirroring)
                     SideEffect { wideLayout = wide }
                     val hardwareKeyboard = LocalConfiguration.current.keyboard != Configuration.KEYBOARD_NOKEYS
-                    val showProfiles = apps.map { it.user }.distinct().size > 1
-                    val visible = visibleApps()
-                    val dockApps = favoriteKeys.mapNotNull { key -> apps.find { it.key == key } }
-                    val recentApps = recentKeys.mapNotNull { key -> apps.find { it.key == key } }.take(8)
+                    val showProfiles = remember(apps) { apps.map { it.user }.distinct().size > 1 }
+                    val visible = remember(apps, query, favoriteKeys, recentKeys) { visibleApps() }
+                    val dockApps = remember(apps, favoriteKeys) {
+                        val byKey = apps.associateBy { it.key }
+                        favoriteKeys.mapNotNull { key -> byKey[key] }
+                    }
+                    val recentApps = remember(apps, recentKeys) {
+                        val byKey = apps.associateBy { it.key }
+                        recentKeys.mapNotNull { key -> byKey[key] }.take(8)
+                    }
                     UbuntuDesktop(
                         dark = dark,
                         wide = wide,
@@ -447,7 +457,7 @@ class MainActivity : ComponentActivity() {
                         onRefreshHardware = { scope.launch { readHardware() } },
                         tierChoice = tierChoice,
                         onTierChoice = ::saveTierChoice,
-                        nanoNotRecommended = TierPolicy.budget(TierPolicy.effective(tierChoice, detectedTier)).nanoNotRecommended,
+                        nanoNotRecommended = TierPolicy.nanoNotRecommended(TierPolicy.effective(tierChoice, detectedTier)),
                         folderName = folderName,
                         onChooseFolder = { settingsOpen = false; folderPicker.launch(null) },
                         onForgetFolder = ::forgetFolder,
@@ -656,16 +666,24 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun refresh() {
+    private fun refresh() = load(0L)
+
+    /** Package callbacks often arrive in bursts, so they wait briefly and replace any load still running. */
+    private fun refreshSoon() = load(300L)
+
+    private fun load(debounceMs: Long) {
         val request = ++generation
-        scope.launch {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
             if (apps.isEmpty()) loading = true
             try {
-                val iconPx = TierPolicy.budget(TierPolicy.effective(tierChoice, detectedTier)).iconPx
+                val iconPx = ResourceBudget.iconPx(resources.displayMetrics.density)
                 val loaded = withContext(Dispatchers.IO) {
                     val seen = HashSet<String>()
                     val list = launcherApps.profiles.flatMap { user ->
                         try {
+                            val profile = profileLabel(user)
                             launcherApps.getActivityList(null, user).map { info ->
                                 val key = "${user.hashCode()}:${info.componentName.flattenToString()}"
                                 val stamp = apkStamp(info)
@@ -674,7 +692,7 @@ class MainActivity : ComponentActivity() {
                                 if (cached != null && cached.stamp == stamp && cached.iconPx == iconPx) cached.app
                                 else {
                                     val icon = try { info.getIcon(0)?.toBitmap(iconPx, iconPx)?.asImageBitmap() } catch (_: RuntimeException) { null }
-                                    val app = LaunchableApp(info.label.toString(), info.componentName, user, icon, profileLabel(user))
+                                    val app = LaunchableApp(info.label.toString(), info.componentName, user, icon, profile)
                                     catalogCache[key] = CachedApp(stamp, iconPx, app)
                                     app
                                 }
@@ -704,13 +722,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyTierChoice(choice: TierChoice) {
-        val before = TierPolicy.effective(tierChoice, detectedTier)
         tierChoice = choice
-        val tier = TierPolicy.effective(choice, detectedTier)
-        val budget = TierPolicy.budget(tier)
-        AppVisibility.statusPollMs = budget.statusPollMs
-        clips = clipBuffer.resize(budget.clipLimit)
-        if (tier != before) refresh()
     }
 
     private fun saveTierChoice(choice: TierChoice) {
@@ -726,7 +738,10 @@ class MainActivity : ComponentActivity() {
     private fun applyScreenMirroring(on: Boolean) {
         screenMirroring = on
         val wanted = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        if (requestedOrientation != wanted) requestedOrientation = wanted
+        if (orientationRequested != wanted) {
+            orientationRequested = wanted
+            requestedOrientation = wanted
+        }
     }
 
     private fun saveScreenMirroring(on: Boolean) {
@@ -899,12 +914,15 @@ class MainActivity : ComponentActivity() {
 
     private fun syncSessionNotification() {
         if (!sessionOn) {
-            SessionActions.cancel(applicationContext)
+            if (sessionNames != null) SessionActions.cancel(applicationContext)
+            sessionNames = null
             return
         }
         val names = (0..2).map { index ->
             ShortcutSlots.resolve(shortcutSlots, workspaceProfiles, index)?.name ?: "Ctrl+${index + 1}"
         }
+        if (names == sessionNames) return
+        sessionNames = names
         SessionActions.show(applicationContext, names)
     }
 
@@ -1047,7 +1065,7 @@ class MainActivity : ComponentActivity() {
         nanoEnabled = on
         if (on) {
             if (!was) prepareNano(restart = true)
-        } else {
+        } else if (was) {
             stopNano()
         }
     }
@@ -1087,7 +1105,28 @@ class MainActivity : ComponentActivity() {
         return (lexicalPalette(paletteQuery) + listOfNotNull(nano)).take(12)
     }
 
+    private var lexQuery: String? = null
+    private var lexApps: List<LaunchableApp>? = null
+    private var lexFavorites: List<String>? = null
+    private var lexProfiles: List<WorkspaceProfile>? = null
+    private var lexResult: List<PaletteResult> = emptyList()
+
+    /** Building every row allocates a closure per app, so the last answer is reused until an input changes. */
     private fun lexicalPalette(query: String): List<PaletteResult> {
+        val currentApps = apps
+        val currentFavorites = favoriteKeys
+        val currentProfiles = workspaceProfiles
+        if (query == lexQuery && currentApps === lexApps && currentFavorites === lexFavorites && currentProfiles === lexProfiles) return lexResult
+        val built = buildLexicalPalette(query)
+        lexQuery = query
+        lexApps = currentApps
+        lexFavorites = currentFavorites
+        lexProfiles = currentProfiles
+        lexResult = built
+        return built
+    }
+
+    private fun buildLexicalPalette(query: String): List<PaletteResult> {
         val commands = listOf(
             PaletteResult("refresh", "Refresh applications", "Command") { refresh() },
             PaletteResult("catalog", "Show all applications", "Command") {
@@ -1119,7 +1158,7 @@ class MainActivity : ComponentActivity() {
         nanoJob?.cancel()
         nanoMatch = null
         val asked = paletteQuery.trim()
-        if (!NanoSwitch.mayAsk(nanoEnabled, nano.phase is NanoPhase.Ready, asked, lexicalPalette(asked).size)) {
+        if (!nanoEnabled || !NanoSwitch.mayAsk(true, nano.phase is NanoPhase.Ready, asked, lexicalPalette(asked).size)) {
             nanoBusy = false
             return
         }

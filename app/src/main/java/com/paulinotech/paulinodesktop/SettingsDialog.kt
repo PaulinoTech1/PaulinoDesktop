@@ -86,7 +86,7 @@ internal fun SettingsDialog(
                     Text(TierPolicy.summary(tierChoice, hardware.specs), style = MaterialTheme.typography.bodyMedium)
                 }
                 Text("Hardware tier", style = MaterialTheme.typography.titleSmall)
-                Text("Tiers come from memory and CPU cores only, never the maker. Every feature works on every tier. A tier changes icon size, how often status is read, and clipboard history length.", style = MaterialTheme.typography.bodySmall)
+                Text("Tiers come from memory and CPU cores only, never the maker. Every feature works on every tier, and every tier has the same resource budget. The tier is shown for information. It only decides whether Gemini Nano gets a not-recommended note.", style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TierChoice.entries.forEach { choice ->
                         if (choice == tierChoice) Button(onClick = { onTierChoice(choice) }) { Text(choice.label, maxLines = 1, softWrap = false) }

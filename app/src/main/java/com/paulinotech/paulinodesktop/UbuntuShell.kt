@@ -82,6 +82,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import android.content.BroadcastReceiver
+import android.net.Network
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.drawWithCache
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
@@ -781,13 +787,42 @@ private fun rememberSessionStatus(): SessionStatus {
     val context = LocalContext.current
     var status by remember { mutableStateOf(readSessionStatus(context)) }
     val visible = AppVisibility.started
-    val pollMs = AppVisibility.statusPollMs
-    LaunchedEffect(visible, pollMs) {
-        if (!visible) return@LaunchedEffect
+    // No timer: the system tells us when the battery level or the default network changes, and only while the app is visible.
+    DisposableEffect(visible) {
+        if (!visible) return@DisposableEffect onDispose { }
         status = readSessionStatus(context)
-        while (true) {
-            delay(pollMs)
-            status = readSessionStatus(context)
+        val battery = object : BroadcastReceiver() {
+            override fun onReceive(received: Context, intent: Intent) {
+                status = readSessionStatus(context)
+            }
+        }
+        val network = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                status = readSessionStatus(context)
+            }
+
+            override fun onLost(network: Network) {
+                status = readSessionStatus(context).copy(transport = "Offline")
+            }
+        }
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        var batteryRegistered = false
+        var networkRegistered = false
+        try {
+            context.registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryRegistered = true
+        } catch (_: RuntimeException) {
+            // The battery percent stays at the last value read.
+        }
+        try {
+            manager?.registerDefaultNetworkCallback(network, Handler(Looper.getMainLooper()))
+            networkRegistered = true
+        } catch (_: RuntimeException) {
+            // The network label stays at the last value read.
+        }
+        onDispose {
+            if (batteryRegistered) context.unregisterReceiver(battery)
+            if (networkRegistered) manager?.unregisterNetworkCallback(network)
         }
     }
     return status
@@ -833,25 +868,29 @@ private fun statusLabel(status: SessionStatus, detailed: Boolean): String {
 private fun readableAccent(): Color =
     if (MaterialTheme.colorScheme.surface.luminance() > 0.45f) argb(0x8A2E0C) else AccentOnDark
 
-private fun Modifier.desktopScrim(dark: Boolean): Modifier = drawBehind {
+private fun Modifier.desktopScrim(dark: Boolean): Modifier = drawWithCache {
     val veil = if (dark) argb(0x12040C) else argb(0xF7F4F1)
-    drawRect(
-        Brush.horizontalGradient(
-            listOf(veil.copy(alpha = 0.88f), veil.copy(alpha = 0.72f), Color.Transparent),
-            endX = size.width * 0.92f
-        )
+    val brush = Brush.horizontalGradient(
+        listOf(veil.copy(alpha = 0.88f), veil.copy(alpha = 0.72f), Color.Transparent),
+        endX = size.width * 0.92f
     )
+    onDrawBehind { drawRect(brush) }
 }
 
-private fun Modifier.ubuntuWallpaper(dark: Boolean): Modifier = drawBehind {
+private fun Modifier.ubuntuWallpaper(dark: Boolean): Modifier = drawWithCache {
     val colors = if (dark) {
         listOf(argb(0x2C001E), argb(0x4A1540), argb(0x77216F), argb(0xA33A28), argb(0xE95420))
     } else {
         listOf(argb(0xF6F5F4), argb(0xF8E6DC), argb(0xF3E4F1), argb(0xE7E2DE))
     }
-    drawRect(Brush.linearGradient(colors, Offset.Zero, Offset(size.width, size.height)))
-    drawCircle(argb(0xE95420, if (dark) 0.28f else 0.18f), size.minDimension * 0.42f, Offset(size.width * 0.84f, size.height * 0.06f))
-    drawCircle(argb(0x77216F, if (dark) 0.45f else 0.16f), size.minDimension * 0.55f, Offset(size.width * 0.05f, size.height * 0.95f))
+    val brush = Brush.linearGradient(colors, Offset.Zero, Offset(size.width, size.height))
+    val orange = argb(0xE95420, if (dark) 0.28f else 0.18f)
+    val purple = argb(0x77216F, if (dark) 0.45f else 0.16f)
+    onDrawBehind {
+        drawRect(brush)
+        drawCircle(orange, size.minDimension * 0.42f, Offset(size.width * 0.84f, size.height * 0.06f))
+        drawCircle(purple, size.minDimension * 0.55f, Offset(size.width * 0.05f, size.height * 0.95f))
+    }
 }
 
 private fun argb(rgb: Int, alpha: Float = 1f) = Color(
