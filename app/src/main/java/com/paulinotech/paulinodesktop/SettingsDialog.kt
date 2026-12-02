@@ -1,9 +1,12 @@
 package com.paulinotech.paulinodesktop
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -16,10 +19,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
 @Composable
-fun SettingsDialog(themeMode: ThemeMode, onThemeChange: (ThemeMode) -> Unit, onClose: () -> Unit) {
+fun SettingsDialog(
+    themeMode: ThemeMode,
+    onThemeChange: (ThemeMode) -> Unit,
+    sessionOn: Boolean,
+    onSessionChange: (Boolean) -> Unit,
+    nanoEnabled: Boolean,
+    onNanoChange: (Boolean) -> Unit,
+    folderName: String?,
+    onChooseFolder: () -> Unit,
+    onForgetFolder: () -> Unit,
+    onNotificationAccess: () -> Unit,
+    onTryNano: () -> Unit,
+    onClose: () -> Unit
+) {
     Dialog(onDismissRequest = onClose) {
         Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 8.dp) {
-            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 560.dp).padding(20.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text("Appearance", style = MaterialTheme.typography.titleLarge)
                 Text("Theme", style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -29,7 +48,23 @@ fun SettingsDialog(themeMode: ThemeMode, onThemeChange: (ThemeMode) -> Unit, onC
                         else OutlinedButton(onClick = { onThemeChange(mode) }) { Text(label, maxLines = 1, softWrap = false) }
                     }
                 }
-                Text("Settings are stored on this device.", style = MaterialTheme.typography.bodySmall)
+                Text("Session", style = MaterialTheme.typography.titleMedium)
+                Text("A notification keeps Commands and the three workspace keys available while another window is focused.", style = MaterialTheme.typography.bodyMedium)
+                if (sessionOn) Button(onClick = { onSessionChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Session notification on") }
+                else OutlinedButton(onClick = { onSessionChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on session notification") }
+                Text("Files", style = MaterialTheme.typography.titleMedium)
+                Text(folderName ?: "No folder chosen.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = onChooseFolder, modifier = Modifier.fillMaxWidth()) { Text("Choose a folder") }
+                if (folderName != null) OutlinedButton(onClick = onForgetFolder, modifier = Modifier.fillMaxWidth()) { Text("Forget folder") }
+                Text("Notifications", style = MaterialTheme.typography.titleMedium)
+                Text("Notification access lets the top bar show what is currently posted, including message text. It stays off until you allow it in system settings.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = onNotificationAccess, modifier = Modifier.fillMaxWidth()) { Text("Notification access") }
+                Text("On-device AI (Gemini Nano)", style = MaterialTheme.typography.titleMedium)
+                Text("Optional. Uses the phone's on-device Gemini Nano model, which runs on the Tensor TPU, to understand typed sentences and suggest a workspace. It is off until you turn it on. Name search and everything else work without it.", style = MaterialTheme.typography.bodyMedium)
+                if (nanoEnabled) Button(onClick = { onNanoChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Gemini Nano on") }
+                else OutlinedButton(onClick = { onNanoChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on Gemini Nano") }
+                if (nanoEnabled) OutlinedButton(onClick = onTryNano, modifier = Modifier.fillMaxWidth()) { Text("Try Gemini Nano again") }
+                Text("Apps that do not advertise a launcher icon stay hidden. Keyboard shortcuts work while this window is focused. The session notification is the control that works from another window.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
             }
         }

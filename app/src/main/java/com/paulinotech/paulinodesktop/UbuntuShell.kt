@@ -1,0 +1,861 @@
+package com.paulinotech.paulinodesktop
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+private val Orange = argb(0xE95420)
+private val AccentOnDark = argb(0xFFE6D2)
+private val TopBar = argb(0x1D1D1D, 0.82f)
+private val DockColor = argb(0x2A2A2A, 0.88f)
+
+@Composable
+fun UbuntuDesktop(
+    dark: Boolean,
+    wide: Boolean,
+    compact: Boolean,
+    hardwareKeyboard: Boolean,
+    loading: Boolean,
+    message: String?,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    visible: List<LaunchableApp>,
+    selectedIndex: Int,
+    showProfiles: Boolean,
+    favoriteKeys: Set<String>,
+    dockApps: List<LaunchableApp>,
+    recentApps: List<LaunchableApp>,
+    workspaces: List<WorkspaceProfile>,
+    shortcutSlots: List<String?>,
+    overviewOpen: Boolean,
+    onToggleOverview: () -> Unit,
+    onLaunch: (LaunchableApp) -> Unit,
+    onFavorite: (LaunchableApp) -> Unit,
+    onMenu: (LaunchableApp) -> Unit,
+    onMoveFavorite: (LaunchableApp, Int) -> Unit,
+    onOpenWorkspace: (WorkspaceProfile) -> Unit,
+    onEditWorkspaces: () -> Unit,
+    onSettings: () -> Unit,
+    onRefresh: () -> Unit,
+    onCommands: () -> Unit,
+    searchFocus: FocusRequester,
+    nanoStatus: String?,
+    suggestion: WorkspaceProfile?,
+    onOpenSuggestion: () -> Unit,
+    onTryNano: () -> Unit,
+    folderName: String?,
+    files: List<FolderEntry>,
+    onChooseFolder: () -> Unit,
+    onOpenFile: (FolderEntry) -> Unit,
+    onForgetFolder: () -> Unit,
+    clips: List<String>,
+    notes: List<PostedNote>,
+    onUseClip: (String) -> Unit,
+    onOpenNote: (String) -> Unit
+) {
+    val desktop = ShellMode.showDesktop(wide, overviewOpen, query)
+    val overview = wide && !desktop
+    Box(Modifier.fillMaxSize().ubuntuWallpaper(dark)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            UbuntuTopBar(
+                wide = wide,
+                compact = compact,
+                overview = overview,
+                onActivities = onToggleOverview,
+                onSettings = onSettings,
+                onWorkspaces = onEditWorkspaces,
+                onRefresh = onRefresh,
+                onCommands = onCommands,
+                clips = clips,
+                notes = notes,
+                onUseClip = onUseClip,
+                onOpenNote = onOpenNote
+            )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (desktop) {
+                    DesktopStage(
+                        dark = dark,
+                        loading = loading,
+                        message = message,
+                        dockEmpty = dockApps.isEmpty(),
+                        recentApps = recentApps,
+                        workspaces = workspaces,
+                        shortcutSlots = shortcutSlots,
+                        onLaunch = onLaunch,
+                        onMenu = onMenu,
+                        onOpenWorkspace = onOpenWorkspace,
+                        onEditWorkspaces = onEditWorkspaces,
+                        nanoStatus = nanoStatus,
+                        suggestion = suggestion,
+                        onOpenSuggestion = onOpenSuggestion,
+                        onTryNano = onTryNano,
+                        folderName = folderName,
+                        files = files,
+                        onChooseFolder = onChooseFolder,
+                        onOpenFile = onOpenFile,
+                        onForgetFolder = onForgetFolder,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Overview(
+                        hardwareKeyboard = hardwareKeyboard,
+                        loading = loading,
+                        message = message,
+                        query = query,
+                        onQueryChange = onQueryChange,
+                        visible = visible,
+                        selectedIndex = selectedIndex,
+                        showProfiles = showProfiles,
+                        favoriteKeys = favoriteKeys,
+                        onLaunch = onLaunch,
+                        onFavorite = onFavorite,
+                        onMenu = onMenu,
+                        searchFocus = searchFocus,
+                        wide = wide,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            Taskbar(
+                pinned = dockApps,
+                recent = recentApps.filter { it.key in ShellMode.taskbarRecent(dockApps.map { app -> app.key }, recentApps.map { app -> app.key }) },
+                overview = overview,
+                onLaunch = onLaunch,
+                onMenu = onMenu,
+                onMove = onMoveFavorite,
+                onToggleOverview = onToggleOverview
+            )
+        }
+    }
+}
+
+@Composable
+private fun UbuntuTopBar(
+    wide: Boolean,
+    compact: Boolean,
+    overview: Boolean,
+    onActivities: () -> Unit,
+    onSettings: () -> Unit,
+    onWorkspaces: () -> Unit,
+    onRefresh: () -> Unit,
+    onCommands: () -> Unit,
+    clips: List<String>,
+    notes: List<PostedNote>,
+    onUseClip: (String) -> Unit,
+    onOpenNote: (String) -> Unit
+) {
+    val now = rememberNow()
+    val status = rememberSessionStatus()
+    var menuOpen by remember { mutableStateOf(false) }
+    val day = remember { DateTimeFormatter.ofPattern("MMM d") }
+    val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
+    val clock = if (wide) "${now.format(day)}  ${now.format(time)}" else now.format(time)
+    Box(
+        modifier = Modifier.fillMaxWidth().height(if (compact) 44.dp else 48.dp).background(TopBar),
+        contentAlignment = Alignment.Center
+    ) {
+        if (wide) {
+            Text(
+                "Activities",
+                color = if (overview) AccentOnDark else Color.White,
+                fontWeight = if (overview) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(onClick = onActivities)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .semantics { contentDescription = "Activities" }
+            )
+        } else {
+            Text(
+                if (compact) "Paulino" else "Paulino Desktop",
+                color = Color.White,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp)
+            )
+        }
+        Text(clock, color = Color.White, maxLines = 1, softWrap = false)
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            Text(
+                statusLabel(status, detailed = wide),
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable { menuOpen = true }
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .semantics { contentDescription = "System menu" }
+            )
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(text = { Text("Commands") }, onClick = { menuOpen = false; onCommands() })
+                DropdownMenuItem(text = { Text("Workspaces") }, onClick = { menuOpen = false; onWorkspaces() })
+                DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; onSettings() })
+                DropdownMenuItem(text = { Text("Refresh applications") }, onClick = { menuOpen = false; onRefresh() })
+                if (clips.isNotEmpty()) {
+                    DropdownMenuItem(text = { Text("Clipboard, this window") }, onClick = {}, enabled = false)
+                    clips.forEach { clip ->
+                        DropdownMenuItem(
+                            text = { Text(clip, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = { menuOpen = false; onUseClip(clip) }
+                        )
+                    }
+                }
+                if (notes.isNotEmpty()) {
+                    DropdownMenuItem(text = { Text("Notifications") }, onClick = {}, enabled = false)
+                    notes.forEach { note ->
+                        DropdownMenuItem(
+                            text = { Text("${note.app}: ${note.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = { menuOpen = false; onOpenNote(note.key) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Taskbar(
+    pinned: List<LaunchableApp>,
+    recent: List<LaunchableApp>,
+    overview: Boolean,
+    onLaunch: (LaunchableApp) -> Unit,
+    onMenu: (LaunchableApp) -> Unit,
+    onMove: (LaunchableApp, Int) -> Unit,
+    onToggleOverview: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = DockColor,
+        shadowElevation = 10.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ShowAppsButton(active = overview, onClick = onToggleOverview)
+            TaskbarDivider()
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(pinned, key = { "pin:${it.key}" }) { app ->
+                    TaskbarIcon(app, pinned = true, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = { onMove(app, it) })
+                }
+                if (recent.isNotEmpty()) {
+                    item(key = "recent-divider") { TaskbarDivider() }
+                    items(recent, key = { "recent:${it.key}" }) { app ->
+                        TaskbarIcon(app, pinned = false, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = null)
+                    }
+                }
+                if (pinned.isEmpty()) {
+                    item(key = "pin-hint") {
+                        Text(
+                            "Pin apps from the grid",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskbarDivider() {
+    Box(Modifier.padding(horizontal = 8.dp).size(width = 1.dp, height = 28.dp).background(Color.White.copy(alpha = 0.28f)))
+}
+
+@Composable
+private fun TaskbarIcon(
+    app: LaunchableApp,
+    pinned: Boolean,
+    onLaunch: () -> Unit,
+    onMenu: () -> Unit,
+    onMove: ((Int) -> Unit)?
+) {
+    var accum = 0f
+    Column(
+        modifier = Modifier
+            .width(68.dp)
+            .onSecondaryClick(onMenu)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .then(if (onMove == null) Modifier else Modifier.pointerInput(app.key) {
+                detectDragGesturesAfterLongPress(
+                    onDragEnd = { accum = 0f },
+                    onDragCancel = { accum = 0f },
+                    onDrag = { change, drag ->
+                        change.consume()
+                        accum += drag.x
+                        val step = 56.dp.toPx()
+                        when {
+                            accum >= step -> { onMove?.invoke(1); accum = 0f }
+                            accum <= -step -> { onMove?.invoke(-1); accum = 0f }
+                        }
+                    }
+                )
+            })
+            .clickable(onClick = onLaunch)
+            .padding(vertical = 4.dp)
+            .semantics {
+                contentDescription = if (pinned) "Launch ${app.label}. Pinned. Hold and drag to reorder." else "Launch ${app.label}. Opened recently."
+            },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        AppIcon(app, 36.dp)
+        Text(app.label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+        Box(Modifier.padding(top = 3.dp).size(width = 16.dp, height = 3.dp).background(if (pinned) Orange else Color.Transparent, RoundedCornerShape(2.dp)))
+    }
+}
+
+@Composable
+private fun ShowAppsButton(active: Boolean, onClick: () -> Unit) {
+    val color = if (active) AccentOnDark else Color.White
+    Column(
+        modifier = Modifier
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .semantics { contentDescription = "Show applications" },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Canvas(Modifier.size(22.dp)) {
+            val gap = size.width / 3f
+            val radius = size.minDimension * 0.09f
+            for (row in 0..2) {
+                for (col in 0..2) {
+                    drawCircle(color, radius, Offset(gap * col + gap / 2f, gap * row + gap / 2f))
+                }
+            }
+        }
+        Text("Apps", color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DesktopStage(
+    dark: Boolean,
+    loading: Boolean,
+    message: String?,
+    dockEmpty: Boolean,
+    recentApps: List<LaunchableApp>,
+    workspaces: List<WorkspaceProfile>,
+    shortcutSlots: List<String?>,
+    onLaunch: (LaunchableApp) -> Unit,
+    onMenu: (LaunchableApp) -> Unit,
+    onOpenWorkspace: (WorkspaceProfile) -> Unit,
+    onEditWorkspaces: () -> Unit,
+    nanoStatus: String?,
+    suggestion: WorkspaceProfile?,
+    onOpenSuggestion: () -> Unit,
+    onTryNano: () -> Unit,
+    folderName: String?,
+    files: List<FolderEntry>,
+    onChooseFolder: () -> Unit,
+    onOpenFile: (FolderEntry) -> Unit,
+    onForgetFolder: () -> Unit,
+    modifier: Modifier
+) {
+    val ink = argb(if (dark) 0xFFFFFF else 0x141210)
+    val muted = argb(if (dark) 0xFFFFFF else 0x241F1C)
+    val now = rememberNow()
+    val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
+    val date = remember { DateTimeFormatter.ofPattern("EEEE, MMMM d") }
+    Column(
+        modifier = modifier.desktopScrim(dark).verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 36.dp, top = 36.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(now.format(time), color = ink, fontSize = 64.sp, fontWeight = FontWeight.Medium, lineHeight = 68.sp)
+            Text(now.format(date), color = muted, style = MaterialTheme.typography.headlineSmall)
+        }
+        Text(
+            "The taskbar holds pinned apps. Pin is on each icon in Apps. Ctrl+Space opens commands.",
+            color = muted,
+            style = MaterialTheme.typography.bodyLarge
+        )
+        nanoStatus?.let {
+            Text(
+                "$it  Try again",
+                color = ink,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onTryNano)
+            )
+        }
+        suggestion?.let { profile ->
+            Surface(
+                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenSuggestion),
+                shape = RoundedCornerShape(16.dp),
+                tonalElevation = 8.dp
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Gemini Nano suggests ${profile.name}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Open", color = readableAccent(), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        if (dockEmpty) {
+            Text("Open Apps and choose Pin. Right-click a taskbar icon to unpin it or move it.", color = muted, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (loading) Text("Loading applications…", color = ink, style = MaterialTheme.typography.bodyLarge)
+        StatusLine(message, ink)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Workspaces", color = ink, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Edit",
+                color = ink,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onEditWorkspaces).padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(workspaces, key = { it.id }) { profile ->
+                WorkspaceCard(profile, ShellMode.shortcutLabel(profile.id, shortcutSlots, workspaces), onClick = { onOpenWorkspace(profile) })
+            }
+        }
+        Text("Files", color = ink, style = MaterialTheme.typography.titleLarge)
+        if (folderName == null) {
+            Text(
+                "Choose a folder",
+                color = ink,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onChooseFolder)
+            )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(folderName, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text("Forget", color = ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onForgetFolder))
+            }
+            if (files.isEmpty()) Text("This folder has no files in the top level.", color = muted)
+            files.take(12).forEach { entry ->
+                Text(
+                    entry.name,
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable { onOpenFile(entry) }
+                )
+            }
+        }
+        Text("Recent", color = ink, style = MaterialTheme.typography.titleLarge)
+        if (recentApps.isEmpty()) {
+            Text("Applications you open show up here.", color = muted, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(recentApps, key = { it.key }) { app ->
+                    Column(
+                        modifier = Modifier
+                            .width(96.dp)
+                            .onSecondaryClick { onMenu(app) }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { onLaunch(app) }
+                            .padding(6.dp)
+                            .semantics { contentDescription = "Launch ${app.label}" },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        AppIcon(app, 48.dp)
+                        Text(app.label, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceCard(profile: WorkspaceProfile, shortcut: String?, onClick: () -> Unit) {
+    val count = when (profile.appKeys.size) {
+        0 -> "No apps yet"
+        1 -> "1 app"
+        else -> "${profile.appKeys.size} apps"
+    }
+    val subtitle = if (shortcut == null) count else "$shortcut · $count"
+    val onDark = MaterialTheme.colorScheme.surface.luminance() < 0.45f
+    val cardInk = if (onDark) Color.White else argb(0x141210)
+    Surface(
+        modifier = Modifier.width(196.dp).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (onDark) argb(0x1B1218) else Color.White,
+        shadowElevation = 8.dp,
+        tonalElevation = 0.dp
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(profile.name, color = cardInk, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = cardInk, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (profile.appKeys.isEmpty()) "Add apps" else "Open", color = cardInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun Overview(
+    hardwareKeyboard: Boolean,
+    loading: Boolean,
+    message: String?,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    visible: List<LaunchableApp>,
+    selectedIndex: Int,
+    showProfiles: Boolean,
+    favoriteKeys: Set<String>,
+    onLaunch: (LaunchableApp) -> Unit,
+    onFavorite: (LaunchableApp) -> Unit,
+    onMenu: (LaunchableApp) -> Unit,
+    searchFocus: FocusRequester,
+    wide: Boolean,
+    modifier: Modifier
+) {
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(selectedIndex, query, visible.size, wide) {
+        if (visible.isEmpty()) return@LaunchedEffect
+        val index = selectedIndex.coerceIn(0, visible.lastIndex)
+        if (wide) gridState.animateScrollToItem(index) else listState.animateScrollToItem(index)
+    }
+    val panelColor = MaterialTheme.colorScheme.surface.copy(alpha = if (wide) 0.9f else 1f)
+    Surface(modifier = modifier.padding(if (wide) 12.dp else 0.dp), shape = RoundedCornerShape(if (wide) 18.dp else 0.dp), color = panelColor) {
+        Column(Modifier.fillMaxSize().padding(if (wide) 16.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { onQueryChange(it) },
+                placeholder = { Text(if (hardwareKeyboard) "Type to search" else "Search applications") },
+                readOnly = hardwareKeyboard,
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { visible.getOrNull(selectedIndex)?.let(onLaunch) }),
+                trailingIcon = if (query.isEmpty()) null else {
+                    {
+                        IconButton(onClick = { onQueryChange("") }, modifier = Modifier.semantics { contentDescription = "Clear search" }) {
+                            Text("✕")
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+            )
+            if (loading) Text("Loading applications…")
+            StatusLine(message, MaterialTheme.colorScheme.onSurface)
+            Text(
+                if (wide) "${visible.size} applications  ·  Pin adds one to the taskbar" else "${visible.size} applications",
+                style = MaterialTheme.typography.labelLarge
+            )
+            if (!loading && visible.isEmpty()) Text("No matching applications")
+            if (wide) {
+                val duplicateLabels = visible.groupingBy { it.label.lowercase() }.eachCount().filter { it.value > 1 }.keys
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(128.dp),
+                    state = gridState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(visible, key = { _, app -> app.key }) { index, app ->
+                        val packageHint = if (app.label.lowercase() in duplicateLabels) AppLabels.packageHint(app.component.packageName) else null
+                        AppCard(app, index == selectedIndex, showProfiles, app.key in favoriteKeys, grid = true, packageHint = packageHint, onLaunch = { onLaunch(app) }, onFavorite = { onFavorite(app) }, onMenu = { onMenu(app) })
+                    }
+                }
+            } else {
+                LazyColumn(state = listState, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    itemsIndexed(visible, key = { _, app -> app.key }) { index, app ->
+                        AppCard(app, index == selectedIndex, showProfiles, app.key in favoriteKeys, grid = false, onLaunch = { onLaunch(app) }, onFavorite = { onFavorite(app) }, onMenu = { onMenu(app) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(message: String?, ink: Color) {
+    message?.let {
+        Text(it, color = if (it.startsWith("Could not")) MaterialTheme.colorScheme.error else ink)
+    }
+}
+
+@Composable
+private fun AppIcon(app: LaunchableApp, size: Dp) {
+    val icon = app.icon
+    if (icon != null) {
+        Image(icon, contentDescription = null, modifier = Modifier.size(size).clip(RoundedCornerShape(12.dp)))
+    } else {
+        Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(argb(0x5E2750)), contentAlignment = Alignment.Center) {
+            Text(app.label.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun AppCard(
+    app: LaunchableApp,
+    selected: Boolean,
+    showProfile: Boolean,
+    favorite: Boolean,
+    grid: Boolean,
+    packageHint: String? = null,
+    onLaunch: () -> Unit,
+    onFavorite: () -> Unit,
+    onMenu: () -> Unit
+) {
+    val interaction = remember(app.key) { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Surface(
+        modifier = Modifier.fillMaxWidth().onSecondaryClick(onMenu),
+        shape = RoundedCornerShape(if (grid) 14.dp else 10.dp),
+        color = when {
+            selected -> MaterialTheme.colorScheme.primaryContainer
+            hovered -> MaterialTheme.colorScheme.secondaryContainer
+            else -> Color.Transparent
+        }
+    ) {
+        if (grid) {
+            Column(
+                modifier = Modifier.padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(interactionSource = interaction, indication = null, onClick = onLaunch)) {
+                    AppIcon(app, 48.dp)
+                }
+                Text(
+                    app.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(interactionSource = interaction, indication = null, onClick = onLaunch)
+                )
+                if (showProfile) Text(app.profileLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else if (packageHint != null) Text(packageHint, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text(
+                    if (favorite) "Pinned" else "Pin",
+                    color = readableAccent(),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onFavorite)
+                        .semantics { contentDescription = if (favorite) "Unpin ${app.label}" else "Pin ${app.label} to the taskbar" }
+                )
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).pointerHoverIcon(PointerIcon.Hand).clickable(interactionSource = interaction, indication = null, onClick = onLaunch).padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppIcon(app, 36.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val detail = if (showProfile) "${app.profileLabel} · ${app.component.packageName}" else app.component.packageName
+                        Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                IconButton(
+                    onClick = onFavorite,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).semantics {
+                        contentDescription = if (favorite) "Remove ${app.label} from favorites" else "Add ${app.label} to favorites"
+                    }
+                ) { Text(if (favorite) "★" else "☆", color = if (favorite) readableAccent() else MaterialTheme.colorScheme.onSurface) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberNow(): LocalDateTime {
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            now = LocalDateTime.now()
+        }
+    }
+    return now
+}
+
+@Composable
+private fun rememberSessionStatus(): SessionStatus {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf(readSessionStatus(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            status = readSessionStatus(context)
+        }
+    }
+    return status
+}
+
+private data class SessionStatus(val batteryPercent: Int?, val charging: Boolean, val transport: String)
+
+private fun readSessionStatus(context: Context): SessionStatus {
+    val battery = try {
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    } catch (_: RuntimeException) {
+        null
+    }
+    val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val percent = if (level >= 0 && scale > 0) (level * 100) / scale else null
+    val batteryStatus = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val charging = batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING || batteryStatus == BatteryManager.BATTERY_STATUS_FULL
+    val transport = try {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+        when {
+            capabilities == null -> "Offline"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "Online"
+        }
+    } catch (_: RuntimeException) {
+        "Offline"
+    }
+    return SessionStatus(percent, charging, transport)
+}
+
+private fun statusLabel(status: SessionStatus, detailed: Boolean): String {
+    val battery = status.batteryPercent?.let { percent ->
+        if (detailed && status.charging) "$percent% charging" else "$percent%"
+    }
+    return if (detailed) listOfNotNull(status.transport, battery).joinToString("  ·  ") else battery ?: status.transport
+}
+
+@Composable
+private fun readableAccent(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.45f) argb(0x8A2E0C) else AccentOnDark
+
+private fun Modifier.desktopScrim(dark: Boolean): Modifier = drawBehind {
+    val veil = if (dark) argb(0x12040C) else argb(0xF7F4F1)
+    drawRect(
+        Brush.horizontalGradient(
+            listOf(veil.copy(alpha = 0.88f), veil.copy(alpha = 0.72f), Color.Transparent),
+            endX = size.width * 0.92f
+        )
+    )
+}
+
+private fun Modifier.ubuntuWallpaper(dark: Boolean): Modifier = drawBehind {
+    val colors = if (dark) {
+        listOf(argb(0x2C001E), argb(0x4A1540), argb(0x77216F), argb(0xA33A28), argb(0xE95420))
+    } else {
+        listOf(argb(0xF6F5F4), argb(0xF8E6DC), argb(0xF3E4F1), argb(0xE7E2DE))
+    }
+    drawRect(Brush.linearGradient(colors, Offset.Zero, Offset(size.width, size.height)))
+    drawCircle(argb(0xE95420, if (dark) 0.28f else 0.18f), size.minDimension * 0.42f, Offset(size.width * 0.84f, size.height * 0.06f))
+    drawCircle(argb(0x77216F, if (dark) 0.45f else 0.16f), size.minDimension * 0.55f, Offset(size.width * 0.05f, size.height * 0.95f))
+}
+
+private fun argb(rgb: Int, alpha: Float = 1f) = Color(
+    red = ((rgb shr 16) and 0xFF) / 255f,
+    green = ((rgb shr 8) and 0xFF) / 255f,
+    blue = (rgb and 0xFF) / 255f,
+    alpha = alpha
+)
+
+private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerInput(onClick) {
+    awaitPointerEventScope {
+        var wasSecondary = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val secondary = event.buttons.isSecondaryPressed
+            if (secondary && !wasSecondary) {
+                event.changes.forEach { it.consume() }
+                onClick()
+            }
+            wasSecondary = secondary
+        }
+    }
+}

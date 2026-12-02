@@ -1,9 +1,19 @@
 package com.paulinotech.paulinodesktop
 
+import android.app.ActivityOptions
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.res.Configuration
-import android.app.ActivityOptions
+import android.hardware.display.DisplayManager
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.Settings
+import android.graphics.Point
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,67 +25,34 @@ import android.view.Display
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +60,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
@@ -96,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var shortcutRepository: ShortcutRepository
     private lateinit var workspaceRepository: WorkspaceRepository
     private lateinit var appearanceRepository: AppearanceRepository
+    private lateinit var sessionStore: SessionStore
     private var apps by mutableStateOf<List<LaunchableApp>>(emptyList())
     private var favoriteKeys by mutableStateOf<List<String>>(emptyList())
     private var recentKeys by mutableStateOf<List<String>>(emptyList())
@@ -105,6 +84,8 @@ class MainActivity : ComponentActivity() {
     private var workspaceOpen by mutableStateOf(false)
     private var settingsOpen by mutableStateOf(false)
     private var themeMode by mutableStateOf(ThemeMode.DARK)
+    private var overviewOpen by mutableStateOf(false)
+    private var wideLayout by mutableStateOf(false)
     private var selectedWorkspaceId by mutableStateOf<String?>(null)
     private var loading by mutableStateOf(true)
     private var message by mutableStateOf<String?>(null)
@@ -113,7 +94,55 @@ class MainActivity : ComponentActivity() {
     private var paletteOpen by mutableStateOf(false)
     private var paletteQuery by mutableStateOf("")
     private var paletteIndex by mutableStateOf(0)
+    private val nano = NanoClient()
+    private var nanoEnabled by mutableStateOf(false)
+    private var nanoPrepareJob: Job? = null
+    private var nanoMatch by mutableStateOf<NanoMatch?>(null)
+    private var nanoBusy by mutableStateOf(false)
+    private var nanoJob: Job? = null
+    private var runNanoWhenReady = false
+    private var suggestionKey: String? = null
+    private var workspaceSuggestion by mutableStateOf<WorkspaceProfile?>(null)
     private var menuApp by mutableStateOf<LaunchableApp?>(null)
+    private var rememberedDisplayId by mutableStateOf<Int?>(null)
+    private var connectedDisplays by mutableStateOf<Set<Int>>(emptySet())
+    private var externalMissing = false
+    private var sessionOn by mutableStateOf(false)
+    private var folderUri by mutableStateOf<String?>(null)
+    private var folderName by mutableStateOf<String?>(null)
+    private var files by mutableStateOf<List<FolderEntry>>(emptyList())
+    private var clips by mutableStateOf<List<String>>(emptyList())
+    private val clipBuffer = ClipBuffer()
+    private var pendingWorkspace by mutableStateOf<Int?>(null)
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = scanDisplays()
+        override fun onDisplayRemoved(displayId: Int) = scanDisplays()
+        override fun onDisplayChanged(displayId: Int) = Unit
+    }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        clips = clipBuffer.add(clipboardText())
+    }
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            message = "Could not keep access to that folder."
+            return@registerForActivityResult
+        }
+        val name = folderLabel(uri)
+        scope.launch {
+            try {
+                sessionStore.setFolder(uri.toString(), name)
+            } catch (error: RuntimeException) {
+                message = "Could not save the folder: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+    private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scope.launch { sessionStore.setSession(true) }
+        else message = "The session notification stays off until notifications are allowed."
+    }
     private val searchFocus = FocusRequester()
     private val paletteFocus = FocusRequester()
     private var generation = 0
@@ -131,6 +160,7 @@ class MainActivity : ComponentActivity() {
         savedInstanceState?.let {
             query = it.getString("query").orEmpty()
             selectedIndex = it.getInt("selectedIndex")
+            overviewOpen = it.getBoolean("overviewOpen")
         }
         if (hardwareKeyboard()) {
             window.setSoftInputMode(
@@ -138,12 +168,14 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             )
         }
+        window.decorView.setBackgroundColor(0xFF2C001E.toInt())
         launcherApps = getSystemService(LauncherApps::class.java)
         favoriteRepository = FavoriteRepository(applicationContext)
         recentRepository = RecentRepository(applicationContext)
         shortcutRepository = ShortcutRepository(applicationContext)
         workspaceRepository = WorkspaceRepository(applicationContext)
         appearanceRepository = AppearanceRepository(applicationContext)
+        sessionStore = SessionStore(applicationContext)
         scope.launch {
             try {
                 favoriteRepository.favorites.collect { favoriteKeys = it }
@@ -160,14 +192,22 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch {
             try {
-                shortcutRepository.slots.collect { shortcutSlots = it }
+                shortcutRepository.slots.collect {
+                    shortcutSlots = it
+                    launchPendingWorkspace()
+                    syncSessionNotification()
+                }
             } catch (error: RuntimeException) {
                 message = "Could not load shortcuts: ${error.message ?: error.javaClass.simpleName}"
             }
         }
         scope.launch {
             try {
-                workspaceRepository.profiles.collect { workspaceProfiles = it }
+                workspaceRepository.profiles.collect {
+                    workspaceProfiles = it
+                    launchPendingWorkspace()
+                    syncSessionNotification()
+                }
             } catch (error: RuntimeException) {
                 message = "Could not load workspaces: ${error.message ?: error.javaClass.simpleName}"
             }
@@ -179,134 +219,140 @@ class MainActivity : ComponentActivity() {
                 message = "Could not load appearance: ${error.message ?: error.javaClass.simpleName}"
             }
         }
+        scope.launch {
+            try {
+                sessionStore.prefs.collect { prefs ->
+                    rememberedDisplayId = prefs.displayId
+                    sessionOn = prefs.sessionOn
+                    applyNanoEnabled(prefs.nanoEnabled)
+                    val changed = folderUri != prefs.folderUri
+                    folderUri = prefs.folderUri
+                    folderName = prefs.folderName
+                    if (changed) reloadFiles()
+                    syncSessionNotification()
+                }
+            } catch (error: RuntimeException) {
+                message = "Could not load the session: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+        consumeSessionIntent(intent)
         setContent {
             val dark = themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme())
             val colors = if (dark) darkColorScheme(
-                    primary = Color(0xFF85B9FF),
-                    primaryContainer = Color(0xFF243D5D),
-                    background = Color(0xFF15191F),
-                    surface = Color(0xFF1C222B),
-                    onSurface = Color(0xFFE9EDF3)
+                    primary = Color(0xFFE95420),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFF5C2D24),
+                    onPrimaryContainer = Color(0xFFFFF3EC),
+                    secondary = Color(0xFFE7B5A6),
+                    secondaryContainer = Color(0xFF3C2824),
+                    background = Color(0xFF1A0A12),
+                    surface = Color(0xFF24141C),
+                    onSurface = Color(0xFFF6F5F4),
+                    onSurfaceVariant = Color(0xFFD2C6CB)
                 ) else lightColorScheme(
-                    primary = Color(0xFF205C9E),
-                    primaryContainer = Color(0xFFD9E8FF),
-                    background = Color(0xFFF7F9FC),
-                    surface = Color(0xFFF7F9FC)
+                    primary = Color(0xFFE95420),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFFFFDBCC),
+                    onPrimaryContainer = Color(0xFF3D1208),
+                    secondary = Color(0xFF77216F),
+                    secondaryContainer = Color(0xFFF6D8F3),
+                    background = Color(0xFFF6F5F4),
+                    surface = Color(0xFFFFFBFA),
+                    onSurface = Color(0xFF1C1B1A),
+                    onSurfaceVariant = Color(0xFF5E5653)
                 )
-            MaterialTheme(colorScheme = colors) {
+            MaterialTheme(
+                colorScheme = colors,
+                shapes = Shapes(
+                    small = RoundedCornerShape(10.dp),
+                    medium = RoundedCornerShape(16.dp),
+                    large = RoundedCornerShape(20.dp)
+                )
+            ) {
                 BoxWithConstraints {
                     val compact = maxWidth < 480.dp
                     val wide = maxWidth >= 720.dp
+                    SideEffect { wideLayout = wide }
                     val hardwareKeyboard = LocalConfiguration.current.keyboard != Configuration.KEYBOARD_NOKEYS
-                    val favoriteSet = favoriteKeys.toSet()
                     val showProfiles = apps.map { it.user }.distinct().size > 1
                     val visible = visibleApps()
-                    val strip = if (wide && query.isBlank()) favoriteKeys.mapNotNull { key -> apps.find { it.key == key } } else emptyList()
-                    val listState = rememberLazyListState()
-                    val gridState = rememberLazyGridState()
-                    LaunchedEffect(selectedIndex, query, visible.size, wide) {
-                        if (visible.isEmpty()) return@LaunchedEffect
-                        val index = selectedIndex.coerceIn(0, visible.lastIndex)
-                        if (wide) gridState.animateScrollToItem(index) else listState.animateScrollToItem(index)
+                    val dockApps = favoriteKeys.mapNotNull { key -> apps.find { it.key == key } }
+                    val recentApps = recentKeys.mapNotNull { key -> apps.find { it.key == key } }.take(8)
+                    UbuntuDesktop(
+                        dark = dark,
+                        wide = wide,
+                        compact = compact,
+                        hardwareKeyboard = hardwareKeyboard,
+                        loading = loading,
+                        message = message,
+                        query = query,
+                        onQueryChange = { query = it; selectedIndex = 0 },
+                        visible = visible,
+                        selectedIndex = selectedIndex,
+                        showProfiles = showProfiles,
+                        favoriteKeys = favoriteKeys.toSet(),
+                        dockApps = dockApps,
+                        recentApps = recentApps,
+                        workspaces = workspaceProfiles,
+                        shortcutSlots = shortcutSlots,
+                        overviewOpen = overviewOpen,
+                        onToggleOverview = ::toggleOverview,
+                        onLaunch = { app ->
+                            val index = visible.indexOfFirst { it.key == app.key }
+                            if (index >= 0) selectedIndex = index
+                            launch(app)
+                        },
+                        onFavorite = { toggleFavorite(it) },
+                        onMenu = { app ->
+                            val index = visible.indexOfFirst { it.key == app.key }
+                            if (index >= 0) selectedIndex = index
+                            menuApp = app
+                        },
+                        onMoveFavorite = ::moveFavorite,
+                        onOpenWorkspace = { profile ->
+                            selectedWorkspaceId = profile.id
+                            if (profile.appKeys.isEmpty()) workspaceOpen = true
+                            else launchWorkspace(profile)
+                        },
+                        onEditWorkspaces = { workspaceOpen = true },
+                        onSettings = { settingsOpen = true },
+                        onRefresh = ::refresh,
+                        onCommands = { paletteOpen = true; updatePaletteQuery("") },
+                        searchFocus = searchFocus,
+                        nanoStatus = nanoStatusLine(),
+                        suggestion = if (nanoEnabled) workspaceSuggestion else null,
+                        onOpenSuggestion = { workspaceSuggestion?.let(::launchWorkspace) },
+                        onTryNano = { prepareNano(restart = true) },
+                        folderName = folderName,
+                        files = files,
+                        onChooseFolder = { folderPicker.launch(null) },
+                        onOpenFile = ::openFile,
+                        onForgetFolder = ::forgetFolder,
+                        clips = clips,
+                        notes = PostedNotes.current,
+                        onUseClip = ::useClip,
+                        onOpenNote = PostedNotes::open
+                    )
+                }
+                LaunchedEffect(nanoEnabled, nano.phase is NanoPhase.Ready, recentKeys, workspaceProfiles, loading) {
+                    if (!NanoSwitch.maySuggest(nanoEnabled, nano.phase is NanoPhase.Ready) || loading) return@LaunchedEffect
+                    val key = recentKeys.joinToString("\n") + "|" + workspaceProfiles.joinToString { it.id + it.appKeys.joinToString(",") }
+                    if (key == suggestionKey || workspaceProfiles.isEmpty()) return@LaunchedEffect
+                    suggestionKey = key
+                    val recentLabels = recentKeys.mapNotNull { id -> apps.find { it.key == id }?.label }.take(8)
+                    val choices = workspaceProfiles.map { profile ->
+                        val names = profile.appKeys.mapNotNull { id -> apps.find { it.key == id }?.label }
+                        NanoChoice(profile.id, if (names.isEmpty()) profile.name else "${profile.name}: ${names.joinToString()}")
                     }
-                    Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(modifier = Modifier.fillMaxSize().padding(if (compact) 12.dp else 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (compact) {
-                            Text("Paulino Desktop", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { paletteOpen = true; paletteQuery = ""; paletteIndex = 0 }) { Text("Commands", maxLines = 1, softWrap = false) }
-                                Button(onClick = { workspaceOpen = true }) { Text("Workspaces", maxLines = 1, softWrap = false) }
-                                Button(onClick = { settingsOpen = true }) { Text("Settings", maxLines = 1, softWrap = false) }
-                                Button(onClick = ::refresh) { Text("Refresh", maxLines = 1, softWrap = false) }
-                            }
-                        } else {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Paulino Desktop", style = MaterialTheme.typography.headlineMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { paletteOpen = true; paletteQuery = ""; paletteIndex = 0 }) { Text("Commands") }
-                                    Button(onClick = { workspaceOpen = true }) { Text("Workspaces") }
-                                    Button(onClick = { settingsOpen = true }) { Text("Settings") }
-                                    Button(onClick = ::refresh) { Text("Refresh") }
-                                }
-                            }
-                        }
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it; selectedIndex = 0 },
-                            placeholder = { Text(if (hardwareKeyboard) "Type to search" else "Search applications") },
-                            readOnly = hardwareKeyboard,
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { launchSelection() }),
-                            trailingIcon = if (query.isEmpty()) null else {
-                                {
-                                    IconButton(
-                                        onClick = { query = ""; selectedIndex = 0 },
-                                        modifier = Modifier.semantics { contentDescription = "Clear search" }
-                                    ) { Text("✕") }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
-                        )
-                        if (loading) Text("Loading applications…")
-                        message?.let { Text(it, color = if (it.startsWith("Could not")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
-                        if (strip.isNotEmpty()) {
-                            Text("Favorites · hold and drag to reorder", style = MaterialTheme.typography.labelLarge)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                items(strip, key = { it.key }) { app ->
-                                    FavoriteChip(app, onLaunch = { launch(app) }, onMove = { moveFavorite(app, it) })
-                                }
-                            }
-                        }
-                        Text(
-                            if (compact) "${visible.size} applications" else "${visible.size} applications  ·  Ctrl+Space for commands",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        if (!loading && visible.isEmpty()) Text("No matching applications")
-                        if (wide) {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(148.dp),
-                                state = gridState,
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                itemsIndexed(visible, key = { _, app -> app.key }) { index, app ->
-                                    AppCard(
-                                        app = app,
-                                        selected = index == selectedIndex,
-                                        showProfile = showProfiles,
-                                        favorite = app.key in favoriteSet,
-                                        grid = true,
-                                        onLaunch = { selectedIndex = index; launch(app) },
-                                        onFavorite = { toggleFavorite(app) },
-                                        onMenu = { selectedIndex = index; menuApp = app }
-                                    )
-                                }
-                            }
-                        } else {
-                            LazyColumn(state = listState, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                itemsIndexed(visible, key = { _, app -> app.key }) { index, app ->
-                                    AppCard(
-                                        app = app,
-                                        selected = index == selectedIndex,
-                                        showProfile = showProfiles,
-                                        favorite = app.key in favoriteSet,
-                                        grid = false,
-                                        onLaunch = { selectedIndex = index; launch(app) },
-                                        onFavorite = { toggleFavorite(app) },
-                                        onMenu = { selectedIndex = index; menuApp = app }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    }
+                    val raw = nano.complete(NanoPrompts.suggest(choices, recentLabels)) ?: return@LaunchedEffect
+                    if (suggestionKey != key) return@LaunchedEffect
+                    val id = NanoCommands.suggestedWorkspace(raw, choices.map { NanoChoice(it.id, it.id) } + workspaceProfiles.map { NanoChoice(it.id, it.name) })
+                    workspaceSuggestion = workspaceProfiles.firstOrNull { it.id == id && it.appKeys.isNotEmpty() }
                 }
                 if (paletteOpen) {
                     CommandPalette(
                         query = paletteQuery,
-                        onQueryChange = { paletteQuery = it; paletteIndex = 0 },
+                        onQueryChange = ::updatePaletteQuery,
                         results = paletteResults(),
                         selectedIndex = paletteIndex,
                         onMoveSelection = { delta ->
@@ -314,7 +360,9 @@ class MainActivity : ComponentActivity() {
                         },
                         focusRequester = paletteFocus,
                         onDismiss = { paletteOpen = false },
-                        onSelect = ::runPaletteResult
+                        onSelect = ::runPaletteResult,
+                        footnote = nanoFootnote(),
+                        nanoEnabled = nanoEnabled
                     )
                 }
                 if (workspaceOpen) {
@@ -367,6 +415,17 @@ class MainActivity : ComponentActivity() {
                                 message = "Could not save theme: ${error.message ?: error.javaClass.simpleName}"
                             }
                         } },
+                        sessionOn = sessionOn,
+                        onSessionChange = ::setSession,
+                        nanoEnabled = nanoEnabled,
+                        onNanoChange = ::setNano,
+                        folderName = folderName,
+                        onChooseFolder = { settingsOpen = false; folderPicker.launch(null) },
+                        onForgetFolder = ::forgetFolder,
+                        onNotificationAccess = {
+                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        },
+                        onTryNano = { prepareNano(restart = true) },
                         onClose = { settingsOpen = false }
                     )
                 }
@@ -379,11 +438,11 @@ class MainActivity : ComponentActivity() {
                                 Text(app.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 TextButton(onClick = { menuApp = null; launch(app) }, modifier = Modifier.fillMaxWidth()) { Text("Launch") }
                                 TextButton(onClick = { menuApp = null; toggleFavorite(app) }, modifier = Modifier.fillMaxWidth()) {
-                                    Text(if (favorite) "Remove favorite" else "Add favorite")
+                                    Text(if (favorite) "Unpin from taskbar" else "Pin to taskbar")
                                 }
                                 if (favorite) {
-                                    TextButton(onClick = { moveFavorite(app, -1) }, enabled = favoriteIndex > 0, modifier = Modifier.fillMaxWidth()) { Text("Move favorite up") }
-                                    TextButton(onClick = { moveFavorite(app, 1) }, enabled = favoriteIndex < favoriteKeys.lastIndex, modifier = Modifier.fillMaxWidth()) { Text("Move favorite down") }
+                                    TextButton(onClick = { moveFavorite(app, -1) }, enabled = favoriteIndex > 0, modifier = Modifier.fillMaxWidth()) { Text("Move left") }
+                                    TextButton(onClick = { moveFavorite(app, 1) }, enabled = favoriteIndex < favoriteKeys.lastIndex, modifier = Modifier.fillMaxWidth()) { Text("Move right") }
                                 }
                                 if (workspaceProfiles.isNotEmpty()) {
                                     Text("Workspaces", modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
@@ -406,9 +465,19 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == KeyEvent.KEYCODE_WINDOW && event.repeatCount == 0 && !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed) {
+                when {
+                    paletteOpen -> paletteOpen = false
+                    menuApp != null -> menuApp = null
+                    workspaceOpen -> workspaceOpen = false
+                    settingsOpen -> settingsOpen = false
+                    else -> toggleOverview()
+                }
+                return true
+            }
             if (event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_SPACE) {
                 paletteOpen = !paletteOpen
-                if (paletteOpen) { paletteQuery = ""; paletteIndex = 0 }
+                if (paletteOpen) updatePaletteQuery("")
                 return true
             }
             if (event.isCtrlPressed && event.isShiftPressed && event.keyCode == KeyEvent.KEYCODE_W) {
@@ -432,41 +501,57 @@ class MainActivity : ComponentActivity() {
                     KeyEvent.KEYCODE_DPAD_DOWN -> { paletteIndex = (paletteIndex + 1).coerceAtMost((results.size - 1).coerceAtLeast(0)); return true }
                     KeyEvent.KEYCODE_DPAD_UP -> { paletteIndex = (paletteIndex - 1).coerceAtLeast(0); return true }
                     KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        results.getOrNull(paletteIndex)?.let(::runPaletteResult)
+                        val selected = results.getOrNull(paletteIndex)
+                        if (selected == null && nanoBusy) runNanoWhenReady = true
+                        else selected?.let(::runPaletteResult)
                         return true
                     }
                     KeyEvent.KEYCODE_ESCAPE -> { paletteOpen = false; return true }
                     KeyEvent.KEYCODE_DEL -> if (paletteQuery.isNotEmpty() && hardwareKeyboard()) {
-                        paletteQuery = paletteQuery.dropLast(1)
-                        paletteIndex = 0
+                        updatePaletteQuery(paletteQuery.dropLast(1))
                         return true
                     }
                 }
                 if (hardwareKeyboard()) typedCharacter(event)?.let { character ->
-                    paletteQuery += character
-                    paletteIndex = 0
+                    updatePaletteQuery(paletteQuery + character)
                     return true
                 }
             }
             if (workspaceOpen || settingsOpen) return super.dispatchKeyEvent(event)
             val visible = visibleApps()
+            val desktopHome = ShellMode.showDesktop(wideLayout, overviewOpen, query)
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_DOWN -> if (visible.isNotEmpty()) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (desktopHome) {
+                    overviewOpen = true
+                    return true
+                } else if (visible.isNotEmpty()) {
                     selectedIndex = (selectedIndex + 1).coerceAtMost(visible.lastIndex)
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_UP -> if (visible.isNotEmpty()) {
+                KeyEvent.KEYCODE_DPAD_UP -> if (desktopHome) {
+                    overviewOpen = true
+                    return true
+                } else if (visible.isNotEmpty()) {
                     selectedIndex = (selectedIndex - 1).coerceAtLeast(0)
                     return true
                 }
-                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (visible.isNotEmpty()) {
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (desktopHome) {
+                    overviewOpen = true
+                    return true
+                } else if (visible.isNotEmpty()) {
                     launchSelection()
                     return true
                 }
-                KeyEvent.KEYCODE_ESCAPE -> if (query.isNotEmpty()) {
-                    query = ""
-                    selectedIndex = 0
-                    return true
+                KeyEvent.KEYCODE_ESCAPE -> when {
+                    query.isNotEmpty() -> {
+                        query = ""
+                        selectedIndex = 0
+                        return true
+                    }
+                    overviewOpen -> {
+                        overviewOpen = false
+                        return true
+                    }
                 }
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_F10 -> if (event.isShiftPressed || event.keyCode == KeyEvent.KEYCODE_MENU) {
                     visible.getOrNull(selectedIndex)?.let { menuApp = it }
@@ -497,21 +582,41 @@ class MainActivity : ComponentActivity() {
         return code.toChar()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString("query", query)
-        outState.putInt("selectedIndex", selectedIndex)
-    }
-
     override fun onStart() {
         super.onStart()
+        getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        scanDisplays()
+        getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
+        clips = clipBuffer.add(clipboardText())
         launcherApps.registerCallback(changes, Handler(Looper.getMainLooper()))
         refresh()
     }
 
     override fun onStop() {
+        getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
+        getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         launcherApps.unregisterCallback(changes)
         super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (NanoSwitch.mayPrepareOnResume(nanoEnabled, nano.phase is NanoPhase.Ready)) prepareNano(restart = false)
+        consumeSessionIntent(intent)
+        syncSessionNotification()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeSessionIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("query", query)
+        outState.putInt("selectedIndex", selectedIndex)
+        outState.putBoolean("overviewOpen", overviewOpen)
     }
 
     override fun onDestroy() {
@@ -564,32 +669,219 @@ class MainActivity : ComponentActivity() {
 
     private fun launch(app: LaunchableApp) {
         scope.launch {
-            when (val outcome = openApp(app)) {
-                is OpenResult.Here -> message = null
+            val bounds = if (targetIsExternal()) centeredBounds() else null
+            when (val outcome = openApp(app, bounds)) {
+                is OpenResult.Here, OpenResult.BoundsRejected -> message = null
                 is OpenResult.OtherDisplay -> message = "Opened ${app.label} on the phone."
                 is OpenResult.Failed -> message = "Could not open ${app.label}: ${outcome.detail}"
             }
         }
     }
 
-    private suspend fun openApp(app: LaunchableApp): OpenResult {
-        val requestedDisplay = display?.displayId
-        val options = if (requestedDisplay != null && requestedDisplay != Display.DEFAULT_DISPLAY) {
-            ActivityOptions.makeBasic().setLaunchDisplayId(requestedDisplay).toBundle()
-        } else null
-        return try {
-            launcherApps.startMainActivity(app.component, app.user, null, options)
+    private suspend fun openApp(app: LaunchableApp, bounds: Rect? = null): OpenResult {
+        val requestedDisplay = targetDisplayId()
+        val onExternal = requestedDisplay != Display.DEFAULT_DISPLAY
+        fun options(includeDisplay: Boolean, includeBounds: Boolean): android.os.Bundle? {
+            if (!includeDisplay && !includeBounds) return null
+            val built = ActivityOptions.makeBasic()
+            if (includeDisplay && onExternal) built.setLaunchDisplayId(requestedDisplay)
+            if (includeBounds && bounds != null) built.setLaunchBounds(bounds)
+            return built.toBundle()
+        }
+        suspend fun start(bundle: android.os.Bundle?): RuntimeException? = try {
+            launcherApps.startMainActivity(app.component, app.user, null, bundle)
             recentRepository.remember(app.key)
-            OpenResult.Here
+            null
         } catch (error: RuntimeException) {
-            if (options == null) OpenResult.Failed(error.message ?: error.javaClass.simpleName)
-            else try {
-                launcherApps.startMainActivity(app.component, app.user, null, null)
-                recentRepository.remember(app.key)
-                OpenResult.OtherDisplay
-            } catch (fallback: RuntimeException) {
-                OpenResult.Failed(fallback.message ?: fallback.javaClass.simpleName)
+            error
+        }
+        var last: RuntimeException? = null
+        if (bounds != null) {
+            last = start(options(includeDisplay = onExternal, includeBounds = true))
+            if (last == null) return OpenResult.Here
+        }
+        if (onExternal) {
+            last = start(options(includeDisplay = true, includeBounds = false))
+            if (last == null) return if (bounds != null) OpenResult.BoundsRejected else OpenResult.Here
+            last = start(null)
+            if (last == null) return OpenResult.OtherDisplay
+        } else if (bounds != null) {
+            last = start(null)
+            if (last == null) return OpenResult.BoundsRejected
+        } else {
+            last = start(null)
+            if (last == null) return OpenResult.Here
+        }
+        return OpenResult.Failed(last?.message ?: "Could not start ${app.label}")
+    }
+
+    private fun displayTiles(count: Int): List<Rect> {
+        val frame = frameOf(targetDisplayId()) ?: return emptyList()
+        return WindowLayout.tiles(frame.left, frame.top, frame.right, frame.bottom, count).map {
+            Rect(it.left, it.top, it.right, it.bottom)
+        }
+    }
+
+    private fun centeredBounds(): Rect? {
+        val frame = frameOf(targetDisplayId()) ?: return null
+        val tile = WindowLayout.centered(frame.left, frame.top, frame.right, frame.bottom)
+        return Rect(tile.left, tile.top, tile.right, tile.bottom)
+    }
+
+    private fun targetDisplayId(): Int = DisplayTarget.choose(
+        display?.displayId ?: Display.DEFAULT_DISPLAY,
+        rememberedDisplayId,
+        connectedDisplays
+    )
+
+    private fun targetIsExternal(): Boolean = targetDisplayId() != Display.DEFAULT_DISPLAY
+
+    private fun frameOf(displayId: Int): Rect? {
+        val manager = getSystemService(DisplayManager::class.java) ?: return null
+        val target = manager.getDisplay(displayId) ?: return null
+        return try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                createDisplayContext(target).getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
+            } else {
+                val point = Point()
+                @Suppress("DEPRECATION")
+                target.getRealSize(point)
+                Rect(0, 0, point.x, point.y)
             }
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    private fun scanDisplays() {
+        val manager = getSystemService(DisplayManager::class.java) ?: return
+        val displays = manager.displays.toList()
+        connectedDisplays = displays.map { it.displayId }.toSet()
+        val external = displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
+        if (external != null) {
+            if (externalMissing) message = "The monitor is back."
+            externalMissing = false
+            if (rememberedDisplayId != external.displayId) {
+                rememberedDisplayId = external.displayId
+                scope.launch {
+                    try {
+                        sessionStore.setDisplay(external.displayId)
+                    } catch (_: RuntimeException) {
+                        // The next launch still uses the id kept in memory.
+                    }
+                }
+            }
+        } else {
+            externalMissing = rememberedDisplayId != null
+        }
+    }
+
+    private fun consumeSessionIntent(source: Intent?) {
+        when (source?.getStringExtra("session")) {
+            "commands" -> {
+                paletteOpen = true
+                updatePaletteQuery("")
+                source.removeExtra("session")
+            }
+            "workspace" -> {
+                pendingWorkspace = source.getIntExtra(SessionActions.EXTRA_INDEX, 0)
+                source.removeExtra("session")
+                launchPendingWorkspace()
+            }
+        }
+    }
+
+    private fun launchPendingWorkspace() {
+        val index = pendingWorkspace ?: return
+        if (workspaceProfiles.isEmpty()) return
+        pendingWorkspace = null
+        val profile = ShortcutSlots.resolve(shortcutSlots, workspaceProfiles, index)
+        if (profile == null) message = "Ctrl+${index + 1} is not assigned to a workspace."
+        else launchWorkspace(profile)
+    }
+
+    private fun syncSessionNotification() {
+        if (!sessionOn) {
+            SessionActions.cancel(applicationContext)
+            return
+        }
+        val names = (0..2).map { index ->
+            ShortcutSlots.resolve(shortcutSlots, workspaceProfiles, index)?.name ?: "Ctrl+${index + 1}"
+        }
+        SessionActions.show(applicationContext, names)
+    }
+
+    private fun setSession(on: Boolean) {
+        if (!on) {
+            scope.launch { sessionStore.setSession(false) }
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            scope.launch { sessionStore.setSession(true) }
+        }
+    }
+
+    private fun reloadFiles() {
+        val uri = folderUri
+        if (uri == null) {
+            files = emptyList()
+            return
+        }
+        scope.launch {
+            files = try {
+                withContext(Dispatchers.IO) { FolderListing.list(applicationContext, uri) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message = "Could not read the folder."
+                emptyList()
+            }
+        }
+    }
+
+    private fun forgetFolder() {
+        folderUri?.let { uri ->
+            try {
+                contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // The grant is already gone.
+            }
+        }
+        scope.launch { sessionStore.setFolder(null, null) }
+    }
+
+    private fun openFile(entry: FolderEntry) {
+        val view = Intent(Intent.ACTION_VIEW)
+            .setData(Uri.parse(entry.uri))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            val options = if (targetIsExternal()) ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId()) else null
+            startActivity(view, options?.toBundle())
+        } catch (_: RuntimeException) {
+            message = "No application opened ${entry.name}."
+        }
+    }
+
+    private fun useClip(text: String) {
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Paulino Desktop", text))
+        message = "Copied."
+    }
+
+    private fun clipboardText(): String {
+        val clip = getSystemService(ClipboardManager::class.java)?.primaryClip ?: return ""
+        if (clip.itemCount == 0) return ""
+        return clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+    }
+
+    private fun folderLabel(uri: Uri): String {
+        return try {
+            contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: "Folder"
+        } catch (_: RuntimeException) {
+            "Folder"
         }
     }
 
@@ -603,6 +895,17 @@ class MainActivity : ComponentActivity() {
         val ordered = orderedKeys.mapNotNull(byKey::get)
         val pinned = favoriteKeys.toSet()
         return AppSearch.filter(ordered, query, { it.label }, { it.component.packageName }, { it.key in pinned })
+    }
+
+    private fun toggleOverview() {
+        if (!wideLayout) return
+        if (overviewOpen || query.isNotEmpty()) {
+            overviewOpen = false
+            query = ""
+            selectedIndex = 0
+        } else {
+            overviewOpen = true
+        }
     }
 
     private fun launchSelection() {
@@ -642,13 +945,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applyNanoEnabled(on: Boolean) {
+        val was = nanoEnabled
+        nanoEnabled = on
+        if (on) {
+            if (!was) prepareNano(restart = true)
+        } else {
+            stopNano()
+        }
+    }
+
+    private fun prepareNano(restart: Boolean) {
+        if (!NanoSwitch.mayPrepare(nanoEnabled)) return
+        if (!restart && nanoPrepareJob?.isActive == true) return
+        nanoPrepareJob?.cancel()
+        nanoPrepareJob = scope.launch { nano.prepare() }
+    }
+
+    private fun stopNano() {
+        nanoPrepareJob?.cancel()
+        nanoPrepareJob = null
+        nanoJob?.cancel()
+        nanoJob = null
+        nanoBusy = false
+        runNanoWhenReady = false
+        nanoMatch = null
+        workspaceSuggestion = null
+        suggestionKey = null
+        nano.reset()
+    }
+
+    private fun setNano(on: Boolean) {
+        scope.launch {
+            try {
+                sessionStore.setNano(on)
+            } catch (error: RuntimeException) {
+                message = "Could not save the Gemini Nano setting: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+    }
+
     private fun paletteResults(): List<PaletteResult> {
+        val nano = if (nanoEnabled) nanoMatch?.takeIf { it.query == paletteQuery.trim() }?.result else null
+        return (lexicalPalette(paletteQuery) + listOfNotNull(nano)).take(12)
+    }
+
+    private fun lexicalPalette(query: String): List<PaletteResult> {
         val commands = listOf(
             PaletteResult("refresh", "Refresh applications", "Command") { refresh() },
             PaletteResult("catalog", "Show all applications", "Command") {
-                query = ""
+                this.query = ""
                 selectedIndex = 0
-                searchFocus.requestFocus()
+                overviewOpen = true
             },
             PaletteResult("workspaces", "Open workspaces", "Command") { workspaceOpen = true },
             PaletteResult("settings", "Open settings", "Command") { settingsOpen = true }
@@ -659,10 +1007,106 @@ class MainActivity : ComponentActivity() {
             PaletteResult("app:${app.key}", app.label, app.component.packageName) { launch(app) }
         }
         val pinned = favoriteKeys.toSet()
-        return (
-            AppSearch.filter(commands, paletteQuery, { it.title }, { it.detail }) +
-                AppSearch.filter(launchTargets, paletteQuery, { it.title }, { it.detail }, { it.id.removePrefix("app:") in pinned })
-            ).take(12)
+        return AppSearch.filter(commands, query, { it.title }, { it.detail }) +
+            AppSearch.filter(launchTargets, query, { it.title }, { it.detail }, { it.id.removePrefix("app:") in pinned })
+    }
+
+    private fun updatePaletteQuery(value: String) {
+        paletteQuery = value
+        paletteIndex = 0
+        runNanoWhenReady = false
+        scheduleNano()
+    }
+
+    private fun scheduleNano() {
+        nanoJob?.cancel()
+        nanoMatch = null
+        val asked = paletteQuery.trim()
+        if (!NanoSwitch.mayAsk(nanoEnabled, nano.phase is NanoPhase.Ready, asked, lexicalPalette(asked).size)) {
+            nanoBusy = false
+            return
+        }
+        nanoBusy = true
+        val appChoices = NanoCatalog.selectApps(
+            asked,
+            apps.map { NanoChoice(it.key, it.label) },
+            favoriteKeys.toSet()
+        )
+        val appTokens = appChoices.mapIndexed { index, choice ->
+            (index + 1).toString() to apps.first { it.key == choice.id }
+        }.toMap()
+        val workspaceTokens = workspaceProfiles.associateBy { it.id }
+        nanoJob = scope.launch {
+            delay(450)
+            val raw = nano.complete(
+                NanoPrompts.route(
+                    asked,
+                    appTokens.map { NanoChoice(it.key, it.value.label) },
+                    workspaceProfiles.map { NanoChoice(it.id, it.name) }
+                )
+            )
+            if (paletteQuery.trim() != asked) return@launch
+            nanoBusy = false
+            val parsed = raw?.let(NanoCommands::parse)
+            val command = parsed?.let { NanoCommands.resolve(it, appTokens.map { token -> NanoChoice(token.key, token.value.label) }, workspaceProfiles.map { NanoChoice(it.id, it.name) }) }
+            val result = command?.let { paletteResultFor(it, appTokens, workspaceTokens) }
+            nanoMatch = result?.let { NanoMatch(asked, it) }
+            if (runNanoWhenReady && paletteOpen) {
+                runNanoWhenReady = false
+                result?.let(::runPaletteResult)
+            }
+        }
+    }
+
+    private fun paletteResultFor(
+        command: NanoCommand,
+        appTokens: Map<String, LaunchableApp>,
+        workspaceTokens: Map<String, WorkspaceProfile>
+    ): PaletteResult? = when (command) {
+        is NanoCommand.LaunchApp -> appTokens[command.id]?.let { app ->
+            PaletteResult("nano-app:${app.key}", "Open ${app.label}", "Gemini Nano") { launch(app) }
+        }
+        is NanoCommand.LaunchWorkspace -> workspaceTokens[command.id]?.let { profile ->
+            PaletteResult("nano-workspace:${profile.id}", "Open ${profile.name}", "Gemini Nano") { launchWorkspace(profile) }
+        }
+        is NanoCommand.Pin -> appTokens[command.id]?.let { app ->
+            if (app.key in favoriteKeys) PaletteResult("nano-pin:${app.key}", "${app.label} is already pinned", "Gemini Nano") {
+                message = "${app.label} is already pinned."
+            } else PaletteResult("nano-pin:${app.key}", "Pin ${app.label}", "Gemini Nano") { toggleFavorite(app) }
+        }
+        is NanoCommand.Unpin -> appTokens[command.id]?.let { app ->
+            PaletteResult("nano-unpin:${app.key}", "Unpin ${app.label}", "Gemini Nano") {
+                if (app.key in favoriteKeys) toggleFavorite(app) else message = "${app.label} is not pinned."
+            }
+        }
+        NanoCommand.Refresh -> PaletteResult("nano-refresh", "Refresh applications", "Gemini Nano") { refresh() }
+        NanoCommand.ShowApps -> PaletteResult("nano-catalog", "Show all applications", "Gemini Nano") {
+            query = ""
+            selectedIndex = 0
+            overviewOpen = true
+        }
+        NanoCommand.OpenWorkspaces -> PaletteResult("nano-workspaces", "Open workspaces", "Gemini Nano") { workspaceOpen = true }
+        NanoCommand.OpenSettings -> PaletteResult("nano-settings", "Open settings", "Gemini Nano") { settingsOpen = true }
+    }
+
+    private fun nanoFootnote(): String? = if (!nanoEnabled) null else when {
+        nanoBusy -> "Asking Gemini Nano on this device…"
+        NanoGate.shouldAsk(paletteQuery, lexicalPalette(paletteQuery).size) && nano.phase !is NanoPhase.Ready -> when (nano.phase) {
+            NanoPhase.Checking -> "Checking Gemini Nano…"
+            is NanoPhase.Downloading -> "Gemini Nano is still downloading."
+            NanoPhase.Unavailable -> "Gemini Nano is not available on this device."
+            is NanoPhase.Failed -> "Gemini Nano is unavailable."
+            NanoPhase.Ready -> null
+        }
+        else -> null
+    }
+
+    private fun nanoStatusLine(): String? = if (!nanoEnabled) null else when (val phase = nano.phase) {
+        NanoPhase.Checking -> "Checking Gemini Nano…"
+        is NanoPhase.Downloading -> if (phase.bytes > 0) "Downloading Gemini Nano… ${phase.bytes / 1_000_000} MB" else "Downloading Gemini Nano…"
+        NanoPhase.Unavailable -> "Gemini Nano is not available on this device."
+        is NanoPhase.Failed -> "Gemini Nano: ${phase.detail}"
+        NanoPhase.Ready -> null
     }
 
     private fun runPaletteResult(result: PaletteResult) {
@@ -710,16 +1154,22 @@ class MainActivity : ComponentActivity() {
             return
         }
         val byKey = apps.associateBy { it.key }
+        val tiles = displayTiles(profile.appKeys.size)
         message = "Opening ${profile.name}…"
         workspaceLaunchJob = scope.launch {
             val onPhone = mutableListOf<String>()
             val failed = mutableListOf<String>()
+            val rejected = mutableListOf<String>()
             var started = 0
             profile.appKeys.forEachIndexed { index, key ->
                 val app = byKey[key]
                 if (app == null) failed += "unavailable app"
-                else when (val outcome = openApp(app)) {
+                else when (val outcome = openApp(app, tiles.getOrNull(index))) {
                     is OpenResult.Here -> started++
+                    is OpenResult.BoundsRejected -> {
+                        started++
+                        rejected += app.label
+                    }
                     is OpenResult.OtherDisplay -> {
                         started++
                         onPhone += app.label
@@ -731,6 +1181,7 @@ class MainActivity : ComponentActivity() {
             message = buildString {
                 append("Started $started of ${profile.appKeys.size}.")
                 if (onPhone.isNotEmpty()) append(" Opened on the phone: ${onPhone.joinToString()}.")
+                if (rejected.isNotEmpty()) append(" Android did not accept the requested window size for ${rejected.joinToString()}.")
                 if (failed.isNotEmpty()) append(" Could not open: ${failed.joinToString()}.")
             }
         }
@@ -739,24 +1190,12 @@ class MainActivity : ComponentActivity() {
 
 private sealed class OpenResult {
     data object Here : OpenResult()
+    data object BoundsRejected : OpenResult()
     data object OtherDisplay : OpenResult()
     data class Failed(val detail: String) : OpenResult()
 }
 
-private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerInput(onClick) {
-    awaitPointerEventScope {
-        var wasSecondary = false
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val secondary = event.buttons.isSecondaryPressed
-            if (secondary && !wasSecondary) {
-                event.changes.forEach { it.consume() }
-                onClick()
-            }
-            wasSecondary = secondary
-        }
-    }
-}
+private data class NanoMatch(val query: String, val result: PaletteResult)
 
 data class LaunchableApp(
     val label: String,
@@ -766,90 +1205,4 @@ data class LaunchableApp(
     val profileLabel: String
 ) {
     val key: String get() = "${user.hashCode()}:${component.flattenToString()}"
-}
-
-@Composable
-private fun FavoriteChip(app: LaunchableApp, onLaunch: () -> Unit, onMove: (Int) -> Unit) {
-    var accum = 0f
-    Column(
-        modifier = Modifier.width(96.dp).pointerHoverIcon(PointerIcon.Hand).pointerInput(app.key) {
-            detectDragGesturesAfterLongPress(
-                onDragEnd = { accum = 0f },
-                onDragCancel = { accum = 0f },
-                onDrag = { change, drag ->
-                    change.consume()
-                    accum += drag.x
-                    val step = 72.dp.toPx()
-                    when {
-                        accum >= step -> { onMove(1); accum = 0f }
-                        accum <= -step -> { onMove(-1); accum = 0f }
-                    }
-                }
-            )
-        }.clickable(onClick = onLaunch).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        app.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(40.dp)) }
-        Text(app.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun AppCard(
-    app: LaunchableApp,
-    selected: Boolean,
-    showProfile: Boolean,
-    favorite: Boolean,
-    grid: Boolean,
-    onLaunch: () -> Unit,
-    onFavorite: () -> Unit,
-    onMenu: () -> Unit
-) {
-    val interaction = remember(app.key) { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val detail = if (showProfile) "${app.profileLabel} · ${app.component.packageName}" else app.component.packageName
-    Surface(
-        modifier = Modifier.fillMaxWidth().onSecondaryClick(onMenu),
-        color = when {
-            selected -> MaterialTheme.colorScheme.primaryContainer
-            hovered -> MaterialTheme.colorScheme.secondaryContainer
-            else -> Color.Transparent
-        }
-    ) {
-        if (grid) {
-            Column(
-                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(interactionSource = interaction, indication = null, onClick = onLaunch).padding(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                app.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(48.dp)) }
-                Text(app.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = onFavorite) { Text(if (favorite) "★" else "☆") }
-            }
-        } else {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    modifier = Modifier.weight(1f).pointerHoverIcon(PointerIcon.Hand).clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = onLaunch
-                    ).padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    app.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(28.dp)) }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                IconButton(
-                    onClick = onFavorite,
-                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).semantics {
-                        contentDescription = if (favorite) "Remove ${app.label} from favorites" else "Add ${app.label} to favorites"
-                    }
-                ) { Text(if (favorite) "★" else "☆") }
-            }
-        }
-    }
 }

@@ -57,7 +57,9 @@ fun CommandPalette(
     onMoveSelection: (Int) -> Unit,
     focusRequester: FocusRequester,
     onDismiss: () -> Unit,
-    onSelect: (PaletteResult) -> Unit
+    onSelect: (PaletteResult) -> Unit,
+    footnote: String? = null,
+    nanoEnabled: Boolean = false
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -109,7 +111,11 @@ fun CommandPalette(
                         }
                     }
                 )
-                Text("↑ ↓ select   Enter run   Esc close", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    if (nanoEnabled) "↑ ↓ select   Enter run   Esc close   A full sentence asks Gemini Nano" else "↑ ↓ select   Enter run   Esc close",
+                    style = MaterialTheme.typography.labelSmall
+                )
+                footnote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 LazyColumn {
                     itemsIndexed(results, key = { _, result -> result.id }) { index, result ->
                         val interaction = remember(result.id) { MutableInteractionSource() }
