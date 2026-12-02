@@ -781,11 +781,12 @@ private fun rememberSessionStatus(): SessionStatus {
     val context = LocalContext.current
     var status by remember { mutableStateOf(readSessionStatus(context)) }
     val visible = AppVisibility.started
-    LaunchedEffect(visible) {
+    val pollMs = AppVisibility.statusPollMs
+    LaunchedEffect(visible, pollMs) {
         if (!visible) return@LaunchedEffect
         status = readSessionStatus(context)
         while (true) {
-            delay(30_000)
+            delay(pollMs)
             status = readSessionStatus(context)
         }
     }

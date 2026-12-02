@@ -30,7 +30,9 @@ internal data class HardwareSnapshot(
     val storageFreeBytes: Long,
     val storageTotalBytes: Long,
     val displays: List<DisplayLine>
-)
+) {
+    val specs: TierSpecs get() = TierSpecs(totalRamBytes, lowRamDevice, cpuCores)
+}
 
 internal object HardwareReader {
     fun read(context: Context, currentDisplayId: Int): HardwareSnapshot {
@@ -80,25 +82,25 @@ internal object HardwareReader {
         )
     }
 
-    /** Cheap read used to size the icon cache. */
-    fun iconSizePx(context: Context): Int = HardwareFormat.iconSizePx(
-        lowRamDevice = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice ?: false,
-        heapLimitBytes = Runtime.getRuntime().maxMemory()
-    )
+    /** Cheap read of only the specs the tiers use. */
+    fun readSpecs(context: Context): TierSpecs {
+        val activityManager = context.getSystemService(ActivityManager::class.java)
+        val memory = ActivityManager.MemoryInfo()
+        try {
+            activityManager?.getMemoryInfo(memory)
+        } catch (_: RuntimeException) {
+            // Total RAM stays zero and the tier falls back to Moderate.
+        }
+        return TierSpecs(memory.totalMem, activityManager?.isLowRamDevice ?: false, Runtime.getRuntime().availableProcessors())
+    }
 }
 
 /** Pure formatting for the "This device" section of Settings. */
 internal object HardwareFormat {
-    private const val LOW_HEAP_BYTES = 192L * 1024 * 1024
-
-    /** Icons are decoded at 96 px, or 72 px on a low-RAM device or one with a small app heap. */
-    fun iconSizePx(lowRamDevice: Boolean, heapLimitBytes: Long): Int =
-        if (lowRamDevice || heapLimitBytes < LOW_HEAP_BYTES) 72 else 96
-
     fun bytes(value: Long): String {
         if (value <= 0L) return "unknown"
         val mb = value / (1024.0 * 1024.0)
-        return if (mb < 1024.0) String.format(Locale.US, "%.0f MB", mb) else String.format(Locale.US, "%.1f GB", mb / 1024.0)
+        return if (mb < 1024.0) String.format(Locale.US, "%.0f MiB", mb) else String.format(Locale.US, "%.1f GiB", mb / 1024.0)
     }
 
     fun identity(snapshot: HardwareSnapshot): String {

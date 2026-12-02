@@ -6,11 +6,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.map
 
-data class SessionPrefs(
+internal data class SessionPrefs(
     val displayId: Int?,
     val sessionOn: Boolean,
     val nanoEnabled: Boolean,
     val screenMirroring: Boolean,
+    val tierChoice: TierChoice,
     val folderUri: String?,
     val folderName: String?
 )
@@ -20,16 +21,18 @@ private val displayKey = stringPreferencesKey("external_display")
 private val sessionKey = stringPreferencesKey("session_on")
 private val nanoKey = stringPreferencesKey("nano_enabled")
 private val mirrorKey = stringPreferencesKey("screen_mirroring")
+private val tierKey = stringPreferencesKey("tier_override")
 private val folderUriKey = stringPreferencesKey("folder_uri")
 private val folderNameKey = stringPreferencesKey("folder_name")
 
-class SessionStore(private val context: Context) {
+internal class SessionStore(private val context: Context) {
     val prefs = context.sessionStore.data.map { stored ->
         SessionPrefs(
             displayId = stored[displayKey]?.toIntOrNull(),
             sessionOn = stored[sessionKey] == "true",
             nanoEnabled = stored[nanoKey] == "true",
             screenMirroring = stored[mirrorKey] == "true",
+            tierChoice = TierChoice.parse(stored[tierKey]),
             folderUri = stored[folderUriKey],
             folderName = stored[folderNameKey]
         )
@@ -49,6 +52,10 @@ class SessionStore(private val context: Context) {
 
     suspend fun setScreenMirroring(on: Boolean) {
         context.sessionStore.edit { it[mirrorKey] = if (on) "true" else "false" }
+    }
+
+    suspend fun setTierChoice(choice: TierChoice) {
+        context.sessionStore.edit { it[tierKey] = choice.stored }
     }
 
     suspend fun setFolder(uri: String?, name: String?) {

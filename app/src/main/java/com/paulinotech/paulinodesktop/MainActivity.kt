@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
     private var nanoEnabled by mutableStateOf(false)
     private var nanoPrepareJob: Job? = null
     private var screenMirroring by mutableStateOf(false)
+    private var tierChoice by mutableStateOf(TierChoice.AUTO)
+    private val detectedTier by lazy { TierClassifier.classify(HardwareReader.readSpecs(applicationContext)) }
     private var prefsLoaded = false
     private var hardware by mutableStateOf<HardwareSnapshot?>(null)
     private val catalogCache = ConcurrentHashMap<String, CachedApp>()
@@ -235,6 +237,7 @@ class MainActivity : ComponentActivity() {
                     applyNanoEnabled(prefs.nanoEnabled)
                     val mirrorChanged = screenMirroring != prefs.screenMirroring
                     applyScreenMirroring(prefs.screenMirroring)
+                    applyTierChoice(prefs.tierChoice)
                     if (!prefsLoaded || mirrorChanged) {
                         prefsLoaded = true
                         scanDisplays()
@@ -442,6 +445,9 @@ class MainActivity : ComponentActivity() {
                         onScreenMirroringChange = ::saveScreenMirroring,
                         hardware = hardware,
                         onRefreshHardware = { scope.launch { readHardware() } },
+                        tierChoice = tierChoice,
+                        onTierChoice = ::saveTierChoice,
+                        nanoNotRecommended = TierPolicy.budget(TierPolicy.effective(tierChoice, detectedTier)).nanoNotRecommended,
                         folderName = folderName,
                         onChooseFolder = { settingsOpen = false; folderPicker.launch(null) },
                         onForgetFolder = ::forgetFolder,
@@ -655,7 +661,7 @@ class MainActivity : ComponentActivity() {
         scope.launch {
             if (apps.isEmpty()) loading = true
             try {
-                val iconPx = HardwareReader.iconSizePx(applicationContext)
+                val iconPx = TierPolicy.budget(TierPolicy.effective(tierChoice, detectedTier)).iconPx
                 val loaded = withContext(Dispatchers.IO) {
                     val seen = HashSet<String>()
                     val list = launcherApps.profiles.flatMap { user ->
@@ -665,11 +671,11 @@ class MainActivity : ComponentActivity() {
                                 val stamp = apkStamp(info)
                                 seen += key
                                 val cached = catalogCache[key]
-                                if (cached != null && cached.stamp == stamp) cached.app
+                                if (cached != null && cached.stamp == stamp && cached.iconPx == iconPx) cached.app
                                 else {
                                     val icon = try { info.getIcon(0)?.toBitmap(iconPx, iconPx)?.asImageBitmap() } catch (_: RuntimeException) { null }
                                     val app = LaunchableApp(info.label.toString(), info.componentName, user, icon, profileLabel(user))
-                                    catalogCache[key] = CachedApp(stamp, app)
+                                    catalogCache[key] = CachedApp(stamp, iconPx, app)
                                     app
                                 }
                             }
@@ -695,6 +701,26 @@ class MainActivity : ComponentActivity() {
         File(info.applicationInfo.sourceDir).lastModified()
     } catch (_: RuntimeException) {
         0L
+    }
+
+    private fun applyTierChoice(choice: TierChoice) {
+        val before = TierPolicy.effective(tierChoice, detectedTier)
+        tierChoice = choice
+        val tier = TierPolicy.effective(choice, detectedTier)
+        val budget = TierPolicy.budget(tier)
+        AppVisibility.statusPollMs = budget.statusPollMs
+        clips = clipBuffer.resize(budget.clipLimit)
+        if (tier != before) refresh()
+    }
+
+    private fun saveTierChoice(choice: TierChoice) {
+        scope.launch {
+            try {
+                sessionStore.setTierChoice(choice)
+            } catch (error: RuntimeException) {
+                message = "Could not save the hardware tier: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
     }
 
     private fun applyScreenMirroring(on: Boolean) {
@@ -1268,7 +1294,7 @@ private sealed class OpenResult {
 
 private data class NanoMatch(val query: String, val result: PaletteResult)
 
-private data class CachedApp(val stamp: Long, val app: LaunchableApp)
+private data class CachedApp(val stamp: Long, val iconPx: Int, val app: LaunchableApp)
 
 data class LaunchableApp(
     val label: String,

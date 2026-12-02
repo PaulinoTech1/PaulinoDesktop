@@ -18,8 +18,8 @@ class HardwareFormatTest {
 
     @Test fun formatsByteSizes() {
         assertEquals("unknown", HardwareFormat.bytes(0))
-        assertEquals("512 MB", HardwareFormat.bytes(512L * 1024 * 1024))
-        assertEquals("1.5 GB", HardwareFormat.bytes(gb + gb / 2))
+        assertEquals("512 MiB", HardwareFormat.bytes(512L * 1024 * 1024))
+        assertEquals("1.5 GiB", HardwareFormat.bytes(gb + gb / 2))
     }
 
     @Test fun identityDoesNotRepeatTheMaker() {
@@ -41,14 +41,13 @@ class HardwareFormatTest {
 
     @Test fun reportsLowMemoryAndLowRam() {
         val low = HardwareFormat.lines(sample.copy(lowMemory = true, lowRamDevice = true)).toMap()
-        assertTrue(low.getValue("Memory").contains("low (threshold 256 MB)"))
+        assertTrue(low.getValue("Memory").contains("low (threshold 256 MiB)"))
         assertEquals("yes", low.getValue("Low-RAM device"))
-        assertEquals("6.0 GB free of 16.0 GB", HardwareFormat.lines(sample).toMap().getValue("Memory"))
+        assertEquals("6.0 GiB free of 16.0 GiB", HardwareFormat.lines(sample).toMap().getValue("Memory"))
     }
 
-    @Test fun smallerIconsOnLowRamOrSmallHeap() {
-        assertEquals(96, HardwareFormat.iconSizePx(false, 512L * 1024 * 1024))
-        assertEquals(72, HardwareFormat.iconSizePx(true, 512L * 1024 * 1024))
-        assertEquals(72, HardwareFormat.iconSizePx(false, 128L * 1024 * 1024))
+    @Test fun specsComeFromTheSnapshot() {
+        assertEquals(TierSpecs(16 * gb, false, 8), sample.specs)
+        assertEquals(HardwareTier.MODERN_FLAGSHIP, TierClassifier.classify(sample.specs))
     }
 }

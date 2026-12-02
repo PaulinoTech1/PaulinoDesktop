@@ -29,6 +29,9 @@ internal fun SettingsDialog(
     screenMirroring: Boolean,
     onScreenMirroringChange: (Boolean) -> Unit,
     hardware: HardwareSnapshot?,
+    tierChoice: TierChoice,
+    onTierChoice: (TierChoice) -> Unit,
+    nanoNotRecommended: Boolean,
     onRefreshHardware: () -> Unit,
     folderName: String?,
     onChooseFolder: () -> Unit,
@@ -69,14 +72,26 @@ internal fun SettingsDialog(
                 OutlinedButton(onClick = onNotificationAccess, modifier = Modifier.fillMaxWidth()) { Text("Notification access") }
                 Text("On-device AI (Gemini Nano)", style = MaterialTheme.typography.titleMedium)
                 Text("Optional. Uses the phone's on-device Gemini Nano model, which runs on the Tensor TPU, to understand typed sentences and suggest a workspace. It is off until you turn it on. Name search and everything else work without it.", style = MaterialTheme.typography.bodyMedium)
+                if (nanoNotRecommended) Text("On-device AI is not recommended on this device. You can still turn it on.", style = MaterialTheme.typography.bodySmall)
                 if (nanoEnabled) Button(onClick = { onNanoChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Gemini Nano on") }
                 else OutlinedButton(onClick = { onNanoChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on Gemini Nano") }
                 if (nanoEnabled) OutlinedButton(onClick = onTryNano, modifier = Modifier.fillMaxWidth()) { Text("Try Gemini Nano again") }
                 Text("This device", style = MaterialTheme.typography.titleMedium)
                 Text("Read from this phone when Settings opens. It stays on the device.", style = MaterialTheme.typography.bodySmall)
                 if (hardware == null) Text("Reading…", style = MaterialTheme.typography.bodyMedium)
-                else HardwareFormat.lines(hardware).forEach { (label, value) ->
-                    Text("$label: $value", style = MaterialTheme.typography.bodyMedium)
+                else {
+                    HardwareFormat.lines(hardware).forEach { (label, value) ->
+                        Text("$label: $value", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text(TierPolicy.summary(tierChoice, hardware.specs), style = MaterialTheme.typography.bodyMedium)
+                }
+                Text("Hardware tier", style = MaterialTheme.typography.titleSmall)
+                Text("Tiers come from memory and CPU cores only, never the maker. Every feature works on every tier. A tier changes icon size, how often status is read, and clipboard history length.", style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TierChoice.entries.forEach { choice ->
+                        if (choice == tierChoice) Button(onClick = { onTierChoice(choice) }) { Text(choice.label, maxLines = 1, softWrap = false) }
+                        else OutlinedButton(onClick = { onTierChoice(choice) }) { Text(choice.label, maxLines = 1, softWrap = false) }
+                    }
                 }
                 OutlinedButton(onClick = onRefreshHardware, modifier = Modifier.fillMaxWidth()) { Text("Refresh device info") }
                 Text("Apps that do not advertise a launcher icon stay hidden. Keyboard shortcuts work while this window is focused. The session notification is the control that works from another window.", style = MaterialTheme.typography.bodySmall)
