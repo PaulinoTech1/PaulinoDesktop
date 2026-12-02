@@ -88,6 +88,8 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
@@ -680,9 +682,12 @@ private fun StatusLine(message: String?, ink: Color) {
 
 @Composable
 private fun AppIcon(app: LaunchableApp, size: Dp) {
-    val icon = app.icon
+    val loader = IconSource.loader
+    val icon by produceState<ImageBitmap?>(loader?.peek(app), app.key, app.iconStamp) {
+        if (value == null && loader != null) value = loader.load(app)
+    }
     if (icon != null) {
-        Image(icon, contentDescription = null, modifier = Modifier.size(size).clip(RoundedCornerShape(12.dp)))
+        Image(icon!!, contentDescription = null, modifier = Modifier.size(size).clip(RoundedCornerShape(12.dp)))
     } else {
         Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(argb(0x5E2750)), contentAlignment = Alignment.Center) {
             Text(app.label.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.SemiBold)

@@ -107,6 +107,9 @@ class MainActivity : ComponentActivity() {
     private var prefsLoaded = false
     private var hardware by mutableStateOf<HardwareSnapshot?>(null)
     private val catalogCache = ConcurrentHashMap<String, CachedApp>()
+    @Volatile private var iconSources: Map<String, android.content.pm.LauncherActivityInfo> = emptyMap()
+    private val iconPx by lazy { ResourceBudget.iconPx(resources.displayMetrics.density) }
+    private val iconLoader = IconLoader(::decodeIcon)
     private var nanoMatch by mutableStateOf<NanoMatch?>(null)
     private var nanoBusy by mutableStateOf(false)
     private var nanoJob: Job? = null
@@ -153,6 +156,27 @@ class MainActivity : ComponentActivity() {
         if (granted) scope.launch { sessionStore.setSession(true) }
         else message = "The session notification stays off until notifications are allowed."
     }
+    // These are created once, so the desktop tree sees the same callback objects on every recomposition and can be skipped.
+    private val stableQueryChange: (String) -> Unit = { query = it; selectedIndex = 0 }
+    private val stableToggleOverview: () -> Unit = { toggleOverview() }
+    private val stableFavorite: (LaunchableApp) -> Unit = { toggleFavorite(it) }
+    private val stableMoveFavorite: (LaunchableApp, Int) -> Unit = { app, delta -> moveFavorite(app, delta) }
+    private val stableOpenWorkspace: (WorkspaceProfile) -> Unit = { profile ->
+        selectedWorkspaceId = profile.id
+        if (profile.appKeys.isEmpty()) workspaceOpen = true
+        else launchWorkspace(profile)
+    }
+    private val stableEditWorkspaces: () -> Unit = { workspaceOpen = true }
+    private val stableSettings: () -> Unit = { settingsOpen = true }
+    private val stableRefresh: () -> Unit = { refresh() }
+    private val stableCommands: () -> Unit = { paletteOpen = true; updatePaletteQuery("") }
+    private val stableOpenSuggestion: () -> Unit = { workspaceSuggestion?.let(::launchWorkspace) }
+    private val stableTryNano: () -> Unit = { prepareNano(restart = true) }
+    private val stableChooseFolder: () -> Unit = { folderPicker.launch(null) }
+    private val stableOpenFile: (FolderEntry) -> Unit = { openFile(it) }
+    private val stableForgetFolder: () -> Unit = { forgetFolder() }
+    private val stableUseClip: (String) -> Unit = { useClip(it) }
+    private val stableOpenNote: (String) -> Unit = { PostedNotes.open(it) }
     private val searchFocus = FocusRequester()
     private val paletteFocus = FocusRequester()
     private var generation = 0
@@ -182,6 +206,7 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             )
         }
+        IconSource.loader = iconLoader
         window.decorView.setBackgroundColor(0xFF2C001E.toInt())
         launcherApps = getSystemService(LauncherApps::class.java)
         favoriteRepository = FavoriteRepository(applicationContext)
@@ -259,7 +284,7 @@ class MainActivity : ComponentActivity() {
         consumeSessionIntent(intent)
         setContent {
             val dark = themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme())
-            val colors = if (dark) darkColorScheme(
+            val colors = remember(dark) { if (dark) darkColorScheme(
                     primary = Color(0xFFE95420),
                     onPrimary = Color.White,
                     primaryContainer = Color(0xFF5C2D24),
@@ -281,14 +306,10 @@ class MainActivity : ComponentActivity() {
                     surface = Color(0xFFFFFBFA),
                     onSurface = Color(0xFF1C1B1A),
                     onSurfaceVariant = Color(0xFF5E5653)
-                )
+                ) }
             MaterialTheme(
                 colorScheme = colors,
-                shapes = Shapes(
-                    small = RoundedCornerShape(10.dp),
-                    medium = RoundedCornerShape(16.dp),
-                    large = RoundedCornerShape(20.dp)
-                )
+                shapes = DesktopShapes
             ) {
                 BoxWithConstraints {
                     val compact = maxWidth < 480.dp
@@ -306,6 +327,21 @@ class MainActivity : ComponentActivity() {
                         val byKey = apps.associateBy { it.key }
                         recentKeys.mapNotNull { key -> byKey[key] }.take(8)
                     }
+                    val favoriteSet = remember(favoriteKeys) { favoriteKeys.toSet() }
+                    val launchApp = remember(visible) {
+                        { app: LaunchableApp ->
+                            val index = visible.indexOfFirst { it.key == app.key }
+                            if (index >= 0) selectedIndex = index
+                            launch(app)
+                        }
+                    }
+                    val openMenu = remember(visible) {
+                        { app: LaunchableApp ->
+                            val index = visible.indexOfFirst { it.key == app.key }
+                            if (index >= 0) selectedIndex = index
+                            menuApp = app
+                        }
+                    }
                     UbuntuDesktop(
                         dark = dark,
                         wide = wide,
@@ -315,52 +351,40 @@ class MainActivity : ComponentActivity() {
                         loading = loading,
                         message = message ?: ScreenMirror.statusLine(screenMirroring),
                         query = query,
-                        onQueryChange = { query = it; selectedIndex = 0 },
+                        onQueryChange = stableQueryChange,
                         visible = visible,
                         selectedIndex = selectedIndex,
                         showProfiles = showProfiles,
-                        favoriteKeys = favoriteKeys.toSet(),
+                        favoriteKeys = favoriteSet,
                         dockApps = dockApps,
                         recentApps = recentApps,
                         workspaces = workspaceProfiles,
                         shortcutSlots = shortcutSlots,
                         overviewOpen = overviewOpen,
-                        onToggleOverview = ::toggleOverview,
-                        onLaunch = { app ->
-                            val index = visible.indexOfFirst { it.key == app.key }
-                            if (index >= 0) selectedIndex = index
-                            launch(app)
-                        },
-                        onFavorite = { toggleFavorite(it) },
-                        onMenu = { app ->
-                            val index = visible.indexOfFirst { it.key == app.key }
-                            if (index >= 0) selectedIndex = index
-                            menuApp = app
-                        },
-                        onMoveFavorite = ::moveFavorite,
-                        onOpenWorkspace = { profile ->
-                            selectedWorkspaceId = profile.id
-                            if (profile.appKeys.isEmpty()) workspaceOpen = true
-                            else launchWorkspace(profile)
-                        },
-                        onEditWorkspaces = { workspaceOpen = true },
-                        onSettings = { settingsOpen = true },
-                        onRefresh = ::refresh,
-                        onCommands = { paletteOpen = true; updatePaletteQuery("") },
+                        onToggleOverview = stableToggleOverview,
+                        onLaunch = launchApp,
+                        onFavorite = stableFavorite,
+                        onMenu = openMenu,
+                        onMoveFavorite = stableMoveFavorite,
+                        onOpenWorkspace = stableOpenWorkspace,
+                        onEditWorkspaces = stableEditWorkspaces,
+                        onSettings = stableSettings,
+                        onRefresh = stableRefresh,
+                        onCommands = stableCommands,
                         searchFocus = searchFocus,
                         nanoStatus = nanoStatusLine(),
                         suggestion = if (nanoEnabled) workspaceSuggestion else null,
-                        onOpenSuggestion = { workspaceSuggestion?.let(::launchWorkspace) },
-                        onTryNano = { prepareNano(restart = true) },
+                        onOpenSuggestion = stableOpenSuggestion,
+                        onTryNano = stableTryNano,
                         folderName = folderName,
                         files = files,
-                        onChooseFolder = { folderPicker.launch(null) },
-                        onOpenFile = ::openFile,
-                        onForgetFolder = ::forgetFolder,
+                        onChooseFolder = stableChooseFolder,
+                        onOpenFile = stableOpenFile,
+                        onForgetFolder = stableForgetFolder,
                         clips = clips,
                         notes = PostedNotes.current,
-                        onUseClip = ::useClip,
-                        onOpenNote = PostedNotes::open
+                        onUseClip = stableUseClip,
+                        onOpenNote = stableOpenNote
                     )
                 }
                 LaunchedEffect(nanoEnabled, nano.phase is NanoPhase.Ready, recentKeys, workspaceProfiles, loading) {
@@ -624,6 +648,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppVisibility.started = true
+        PostedNotes.refreshIfStale()
         getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
         scanDisplays()
         getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
@@ -662,6 +687,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (IconSource.loader === iconLoader) IconSource.loader = null
         scope.cancel()
         super.onDestroy()
     }
@@ -678,9 +704,9 @@ class MainActivity : ComponentActivity() {
             if (debounceMs > 0L) delay(debounceMs)
             if (apps.isEmpty()) loading = true
             try {
-                val iconPx = ResourceBudget.iconPx(resources.displayMetrics.density)
                 val loaded = withContext(Dispatchers.IO) {
                     val seen = HashSet<String>()
+                    val sources = HashMap<String, android.content.pm.LauncherActivityInfo>()
                     val list = launcherApps.profiles.flatMap { user ->
                         try {
                             val profile = profileLabel(user)
@@ -688,22 +714,23 @@ class MainActivity : ComponentActivity() {
                                 val key = "${user.hashCode()}:${info.componentName.flattenToString()}"
                                 val stamp = apkStamp(info)
                                 seen += key
+                                sources[key] = info
                                 val cached = catalogCache[key]
-                                if (cached != null && cached.stamp == stamp && cached.iconPx == iconPx) cached.app
+                                if (cached != null && cached.stamp == stamp) cached.app
                                 else {
-                                    val icon = try { info.getIcon(0)?.toBitmap(iconPx, iconPx)?.asImageBitmap() } catch (_: RuntimeException) { null }
-                                    val app = LaunchableApp(info.label.toString(), info.componentName, user, icon, profile)
-                                    catalogCache[key] = CachedApp(stamp, iconPx, app)
+                                    val app = LaunchableApp(info.label.toString(), info.componentName, user, stamp, profile)
+                                    catalogCache[key] = CachedApp(stamp, app)
                                     app
                                 }
                             }
                         } catch (_: SecurityException) { emptyList() }
                     }
                     catalogCache.keys.retainAll(seen)
-                    list
+                    Catalog(list, sources)
                 }
                 if (request == generation) {
-                    val sorted = loaded.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+                    iconSources = loaded.sources
+                    val sorted = loaded.apps.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
                     if (sorted != apps) apps = sorted
                     message = null
                 }
@@ -712,6 +739,17 @@ class MainActivity : ComponentActivity() {
             } finally {
                 if (request == generation) loading = false
             }
+        }
+    }
+
+    /** Runs off the main thread. The bitmap is cached by the icon loader, not kept on the app. */
+    private fun decodeIcon(app: LaunchableApp): ImageBitmap? {
+        val info = iconSources[app.key] ?: return null
+        val px = iconPx
+        return try {
+            info.getIcon(0)?.toBitmap(px, px)?.asImageBitmap()
+        } catch (_: RuntimeException) {
+            null
         }
     }
 
@@ -1333,13 +1371,21 @@ private sealed class OpenResult {
 
 private data class NanoMatch(val query: String, val result: PaletteResult)
 
-private data class CachedApp(val stamp: Long, val iconPx: Int, val app: LaunchableApp)
+private val DesktopShapes = Shapes(
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp)
+)
+
+private data class CachedApp(val stamp: Long, val app: LaunchableApp)
+
+private class Catalog(val apps: List<LaunchableApp>, val sources: Map<String, android.content.pm.LauncherActivityInfo>)
 
 data class LaunchableApp(
     val label: String,
     val component: ComponentName,
     val user: UserHandle,
-    val icon: ImageBitmap?,
+    val iconStamp: Long,
     val profileLabel: String
 ) {
     val key: String get() = "${user.hashCode()}:${component.flattenToString()}"

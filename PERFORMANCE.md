@@ -6,7 +6,7 @@ The rule is that powerful hardware is not a license to spend more. Every tier ge
 
 | Resource | Budget on every tier |
 | --- | --- |
-| Icon decode size | The size drawn on this screen: the largest icon is 48 dp, so `ceil(48 dp x screen density)` px, never below 48 px and never above 144 px. Icons are decoded once per catalog change. |
+| Icon decode size | The size drawn on this screen: the largest icon is 48 dp, so `ceil(48 dp x screen density)` px, never below 48 px and never above 144 px. Icons are decoded when a row first shows, off the main thread, and kept in a cache of at most 8 MiB (about 100 icons at the 144 px cap). |
 | Battery and network status | No timer and no polling. The app listens for battery changes and default-network changes, and only while it is visible. |
 | Clock | Updates once at the start of each minute, and only while the app is visible. |
 | Clipboard history | 4 entries, newest first, in memory only. |
@@ -16,15 +16,16 @@ Icon size depends on screen density because a smaller bitmap would look blurry o
 
 ## What was optimized
 
-- **App catalog reload.** Every return to the foreground used to rebuild the whole catalog and decode every icon again. The catalog now keeps each app, label, and icon in a cache keyed by the app's component, user profile, icon size, and the modified time of its APK. A return to the foreground lists the apps again but decodes icons only for new or updated apps. Entries for removed apps are dropped. The app list is replaced only when it really changed, so an unchanged catalog does not recompose the screen. The loading indicator shows only while the list is empty. The profile label is read once per profile, not once per app.
+- **App catalog reload.** Every return to the foreground used to rebuild the whole catalog and decode every icon again. The catalog now keeps each app and label in a cache keyed by the app's component, user profile, and the modified time of its APK. A return to the foreground lists the apps again and reads labels only for new or updated apps. The catalog holds no bitmaps. Entries for removed apps are dropped. The app list is replaced only when it really changed, so an unchanged catalog does not recompose the screen. The loading indicator shows only while the list is empty. The profile label is read once per profile, not once per app.
+- **Icon cache.** Icons used to be decoded for every installed app and kept for the life of the process. They are now decoded when a row first shows, two at a time, off the main thread, and kept in a least-recently-used cache capped at 8 MiB. A row shows its letter tile until the icon is ready, and an icon that was evicted is decoded again if you scroll back to it. An updated app gets a new cache key from its APK time, so its old icon ages out.
 - **Package change bursts.** Launcher callbacks wait 300 ms and replace any load still running, so installing or updating an app starts one reload and not several.
 - **Status.** Battery and network status used to be read on a timer. It is now driven by the system's battery broadcast and default-network callback, registered when the app becomes visible and removed when it stops. With nothing changing, nothing runs.
 - **Clock.** It ticked every 15 seconds and replaced its state each time. It now ticks at the start of each minute, keeps the value truncated to the minute, and pauses while the app is not visible.
-- **Recomposition.** The app list for the grid, the dock apps, the recent apps, and the profile check are computed once per change in their inputs and not on every recomposition.
+- **Recomposition.** The app list for the grid, the dock apps, the recent apps, the favorite set, and the profile check are computed once per change in their inputs and not on every recomposition. The color scheme is remembered per theme and the shapes are a single constant. The callbacks passed into the desktop are created once, or remembered per app list, so the desktop tree sees the same inputs when nothing it shows has changed and Compose can skip it.
 - **Command palette.** Building the palette rows allocates a closure per app. The last result is reused until the query, apps, favorites, or workspaces change.
 - **Drawing.** The wallpaper and the desktop veil build their gradients once per size and not on each draw.
 - **Session notification.** It is posted again only when its labels change, and its channel is created once per process.
-- **Posted notifications list.** The list state is replaced only when its content changes, and the listener keeps one handler.
+- **Posted notifications list.** The listener waits 250 ms after a notification event and reads the list once for a burst. Labels are looked up once per package (64 kept) and cleared when the list is refreshed. While the app is not visible the listener reads nothing and only marks the list stale. It reads once when the app becomes visible. The list state is replaced only when its content changes.
 - **Orientation.** The orientation request is made only when it changes, not on every settings update.
 - **Gemini Nano switched off.** The palette no longer builds its result list on each keystroke for a Nano check that cannot run, and turning the switch off tears Nano down only if it was on.
 - **Already in place and checked.** Display, clipboard, and launcher callbacks are registered in `onStart` and removed in `onStop`. Icon decoding runs off the main thread. The coroutine scope is cancelled in `onDestroy`. There are no continuous animations.
@@ -48,8 +49,8 @@ Settings, under This device, shows the detected tier with its reason, for exampl
 
 ## Measured
 
-- Debug APK size: 39,226,406 bytes before the screen mirroring and device-section pass, 39,272,034 bytes after it, 39,297,978 bytes after the hardware tiers, and 39,304,794 bytes after this pass (6,816 bytes more than the previous build). The increases are new code. No pass has reduced size. Release minification is not enabled and was not measured.
-- Unit tests: 66 pass. They cover the clock interval, the tier rules and their boundaries, the shared budget, density-based icon sizing and its cap, the clipboard limit, the layout rules for screen mirroring, and the device formatting.
+- Debug APK size: 39,226,406 bytes before the screen mirroring and device-section pass, 39,272,034 bytes after it, 39,297,978 bytes after the hardware tiers, 39,304,794 bytes after the shared-budget pass, and 39,320,738 bytes after the icon cache, notification listener, and stable-inputs pass (15,944 bytes more than the previous build). The increases are new code. No pass has reduced size. Release minification is not enabled and was not measured.
+- Unit tests: 76 pass. They add the bounded cache, label cache, and debouncer. They also cover the clock interval, the tier rules and their boundaries, the shared budget, density-based icon sizing and its cap, the clipboard limit, the layout rules for screen mirroring, and the device formatting.
 
 ## Not measured
 
