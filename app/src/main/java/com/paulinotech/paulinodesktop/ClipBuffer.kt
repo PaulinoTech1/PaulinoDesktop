@@ -12,5 +12,10 @@ internal class ClipBuffer(private val limit: Int = ResourceBudget.CLIP_LIMIT) {
         return snapshot()
     }
 
+    fun clear(): List<String> {
+        items.clear()
+        return emptyList()
+    }
+
     fun snapshot(): List<String> = items.toList()
 }

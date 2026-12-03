@@ -24,6 +24,8 @@ internal fun SettingsDialog(
     onThemeChange: (ThemeMode) -> Unit,
     sessionOn: Boolean,
     onSessionChange: (Boolean) -> Unit,
+    sessionHint: String?,
+    onNotificationSettings: () -> Unit,
     nanoEnabled: Boolean,
     onNanoChange: (Boolean) -> Unit,
     screenMirroring: Boolean,
@@ -59,6 +61,10 @@ internal fun SettingsDialog(
                 Text("A notification keeps Commands and the three workspace keys available while another window is focused.", style = MaterialTheme.typography.bodyMedium)
                 if (sessionOn) Button(onClick = { onSessionChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Session notification on") }
                 else OutlinedButton(onClick = { onSessionChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on session notification") }
+                if (sessionHint != null) {
+                    Text(sessionHint, style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = onNotificationSettings, modifier = Modifier.fillMaxWidth()) { Text("Open notification settings") }
+                }
                 Text("Screen mirroring", style = MaterialTheme.typography.titleMedium)
                 Text(ScreenMirror.SETTINGS_BLURB, style = MaterialTheme.typography.bodyMedium)
                 if (screenMirroring) Button(onClick = { onScreenMirroringChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Screen mirroring on") }

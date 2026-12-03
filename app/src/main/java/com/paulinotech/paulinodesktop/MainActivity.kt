@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
     private var connectedDisplays by mutableStateOf<Set<Int>>(emptySet())
     private var externalMissing = false
     private var sessionOn by mutableStateOf(false)
+    private var sessionBlocked by mutableStateOf(false)
     private var folderUri by mutableStateOf<String?>(null)
     private var folderName by mutableStateOf<String?>(null)
     private var files by mutableStateOf<List<FolderEntry>>(emptyList())
@@ -194,6 +195,7 @@ class MainActivity : ComponentActivity() {
     private val stableOpenFile: (FolderEntry) -> Unit = { openFile(it) }
     private val stableForgetFolder: () -> Unit = { forgetFolder() }
     private val stableUseClip: (String) -> Unit = { useClip(it) }
+    private val stableClearClips: () -> Unit = { clearClips() }
     private val stableOpenNote: (String) -> Unit = { PostedNotes.open(it) }
     private val searchFocus = FocusRequester()
     private val paletteFocus = FocusRequester()
@@ -412,6 +414,7 @@ class MainActivity : ComponentActivity() {
                         clips = clips,
                         notes = PostedNotes.current,
                         onUseClip = stableUseClip,
+                        onClearClips = stableClearClips,
                         onOpenNote = stableOpenNote,
                         onMonitor = !screenMirroring && currentDisplayId() != Display.DEFAULT_DISPLAY
                     )
@@ -502,6 +505,8 @@ class MainActivity : ComponentActivity() {
                         } },
                         sessionOn = sessionOn,
                         onSessionChange = ::setSession,
+                        sessionHint = SessionNotice.hint(sessionOn, sessionBlocked),
+                        onNotificationSettings = ::openNotificationSettings,
                         nanoEnabled = nanoEnabled,
                         onNanoChange = ::setNano,
                         screenMirroring = screenMirroring,
@@ -529,6 +534,7 @@ class MainActivity : ComponentActivity() {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Text(app.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 TextButton(onClick = { menuApp = null; launch(app) }, modifier = Modifier.fillMaxWidth()) { Text("Launch") }
+                                TextButton(onClick = { menuApp = null; openAppInfo(app) }, modifier = Modifier.fillMaxWidth()) { Text("App info") }
                                 TextButton(onClick = { menuApp = null; toggleFavorite(app) }, modifier = Modifier.fillMaxWidth()) {
                                     Text(if (favorite) "Unpin from taskbar" else "Pin to taskbar")
                                 }
@@ -1051,14 +1057,46 @@ class MainActivity : ComponentActivity() {
         if (!sessionOn) {
             if (sessionNames != null) SessionActions.cancel(applicationContext)
             sessionNames = null
+            sessionBlocked = false
             return
         }
         val names = (0..2).map { index ->
             ShortcutSlots.resolve(shortcutSlots, workspaceProfiles, index)?.name ?: "Ctrl+${index + 1}"
         }
-        if (names == sessionNames) return
-        sessionNames = names
-        SessionActions.show(applicationContext, names)
+        // While Android hides the notification it is posted again on each check, so allowing it in system settings brings it back.
+        if (names != sessionNames || sessionBlocked) {
+            sessionNames = names
+            SessionActions.show(applicationContext, names)
+        }
+        sessionBlocked = SessionActions.blocked(applicationContext)
+    }
+
+    private fun openNotificationSettings() {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        try {
+            startActivity(intent)
+        } catch (_: RuntimeException) {
+            message = "Could not open notification settings."
+        }
+    }
+
+    private fun openAppInfo(app: LaunchableApp) {
+        try {
+            val options = if (targetIsExternal()) ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId()).toBundle() else null
+            launcherApps.startAppDetailsActivity(app.component, app.user, null, options)
+        } catch (_: RuntimeException) {
+            message = "Could not open info for ${app.label}."
+        }
+    }
+
+    private fun clearClips() {
+        clips = clipBuffer.clear()
+        try {
+            getSystemService(ClipboardManager::class.java)?.clearPrimaryClip()
+        } catch (_: RuntimeException) {
+            // The list is already empty; the system clipboard keeps its last clip.
+        }
+        message = "Clipboard cleared."
     }
 
     private fun setSession(on: Boolean) {
@@ -1284,6 +1322,11 @@ class MainActivity : ComponentActivity() {
     private fun buildLexicalPalette(query: String): List<PaletteResult> {
         val commands = listOf(
             PaletteResult("refresh", "Refresh applications", "Command") { refresh() },
+            PaletteResult("desktop", "Show desktop", "Command") {
+                this.query = ""
+                selectedIndex = 0
+                overviewOpen = false
+            },
             PaletteResult("catalog", "Show all applications", "Command") {
                 this.query = ""
                 selectedIndex = 0

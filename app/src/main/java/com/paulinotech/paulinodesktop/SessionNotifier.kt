@@ -49,6 +49,12 @@ internal object SessionActions {
         }
     }
 
+    /** True when Android will hide the session notification: notifications are off for the app, or the user turned this channel off. */
+    fun blocked(context: Context): Boolean {
+        val manager = NotificationManagerCompat.from(context)
+        return SessionNotice.blocked(manager.areNotificationsEnabled(), manager.getNotificationChannelCompat(CHANNEL)?.importance)
+    }
+
     fun cancel(context: Context) {
         NotificationManagerCompat.from(context).cancel(41)
     }

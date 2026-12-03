@@ -145,6 +145,7 @@ fun UbuntuDesktop(
     clips: List<String>,
     notes: List<PostedNote>,
     onUseClip: (String) -> Unit,
+    onClearClips: () -> Unit,
     onOpenNote: (String) -> Unit,
     onMonitor: Boolean = false
 ) {
@@ -165,6 +166,7 @@ fun UbuntuDesktop(
                 clips = clips,
                 notes = notes,
                 onUseClip = onUseClip,
+                onClearClips = onClearClips,
                 onOpenNote = onOpenNote
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -242,6 +244,7 @@ private fun UbuntuTopBar(
     clips: List<String>,
     notes: List<PostedNote>,
     onUseClip: (String) -> Unit,
+    onClearClips: () -> Unit,
     onOpenNote: (String) -> Unit
 ) {
     val now = rememberNow()
@@ -308,6 +311,7 @@ private fun UbuntuTopBar(
                             onClick = { menuOpen = false; onUseClip(clip) }
                         )
                     }
+                    DropdownMenuItem(text = { Text("Clear clipboard") }, onClick = { menuOpen = false; onClearClips() })
                 }
                 if (notes.isNotEmpty()) {
                     DropdownMenuItem(text = { Text("Notifications") }, onClick = {}, enabled = false)
