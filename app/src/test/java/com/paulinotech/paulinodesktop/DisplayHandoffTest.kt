@@ -70,7 +70,54 @@ class DisplayHandoffTest {
     }
 
     @Test fun theTipOnTheMonitorSaysHowToComeBack() {
-        assertTrue(ShellMode.desktopTip(onMonitor = true).contains("Esc or Back"))
-        assertFalse(ShellMode.desktopTip(onMonitor = false).contains("Esc or Back"))
+        val monitor = ShellMode.desktopTip(onMonitor = true)
+        assertTrue(monitor.contains("Press Back in an app to return here"))
+        // Esc goes to the focused app; it did not return from Calculator in testing, so the tip does not promise it.
+        assertFalse(monitor.contains("Esc"))
+        assertFalse(ShellMode.desktopTip(onMonitor = false).contains("Press Back"))
+    }
+
+    @Test fun beingOnTheMonitorCountsAsMovedEvenWhenAndroidPutItThere() {
+        // After an update or replug, Android restores the desktop on the monitor; this process never moved it.
+        assertEquals(6, DisplayTarget.seenOnMonitor(activityDisplayId = 6, monitor = 6, movedTo = null))
+        // On the phone, nothing new is learned.
+        assertNull(DisplayTarget.seenOnMonitor(activityDisplayId = 0, monitor = 6, movedTo = null))
+        assertEquals(6, DisplayTarget.seenOnMonitor(activityDisplayId = 0, monitor = 6, movedTo = 6))
+        // No monitor, or display 0 reported as the monitor, never records anything.
+        assertNull(DisplayTarget.seenOnMonitor(activityDisplayId = 0, monitor = null, movedTo = null))
+        assertNull(DisplayTarget.seenOnMonitor(activityDisplayId = 0, monitor = 0, movedTo = null))
+        // A new monitor id after replug replaces the old one only once the desktop is on it.
+        assertEquals(5, DisplayTarget.seenOnMonitor(activityDisplayId = 0, monitor = 7, movedTo = 5))
+        assertEquals(7, DisplayTarget.seenOnMonitor(activityDisplayId = 7, monitor = 7, movedTo = 5))
+    }
+
+    @Test fun launchOnThePhoneWhileTheDesktopIsOnTheMonitorDoesNotOpenASecondOne() {
+        // The 11:57 case: restored on monitor 6 by Android, then a launcher start pulled it to the phone.
+        var movedTo: Int? = null
+        movedTo = DisplayTarget.seenOnMonitor(activityDisplayId = 6, monitor = 6, movedTo = movedTo)
+        // Now on the phone: no move back, no hold, it draws right away.
+        movedTo = DisplayTarget.seenOnMonitor(activityDisplayId = 0, monitor = 6, movedTo = movedTo)
+        assertNull(DisplayTarget.handoff(activityDisplayId = 0, monitor = 6, mirroring = false, movedTo = movedTo))
+        assertFalse(DisplayTarget.holdOnPhone(activityDisplayId = 0, monitor = 6, movedTo = movedTo))
+    }
+
+    @Test fun firstConnectStillMovesOnceThenNeverAgain() {
+        var movedTo: Int? = null
+        movedTo = DisplayTarget.seenOnMonitor(activityDisplayId = 0, monitor = 6, movedTo = movedTo)
+        val target = DisplayTarget.handoff(activityDisplayId = 0, monitor = 6, mirroring = false, movedTo = movedTo)
+        assertEquals(6, target)
+        movedTo = target
+        // A second start, before or after the desktop lands on the monitor, does not move again.
+        assertNull(DisplayTarget.handoff(activityDisplayId = 0, monitor = 6, mirroring = false, movedTo = movedTo))
+        movedTo = DisplayTarget.seenOnMonitor(activityDisplayId = 6, monitor = 6, movedTo = movedTo)
+        assertNull(DisplayTarget.handoff(activityDisplayId = 6, monitor = 6, mirroring = false, movedTo = movedTo))
+    }
+
+    @Test fun unplugThenReplugMovesAgainButMirroringNeverDoes() {
+        // Unplug clears movedTo (scanDisplays sets it to null when no monitor is connected).
+        val afterUnplug: Int? = null
+        assertEquals(8, DisplayTarget.handoff(activityDisplayId = 0, monitor = 8, mirroring = false, movedTo = afterUnplug))
+        assertNull(DisplayTarget.handoff(activityDisplayId = 0, monitor = 8, mirroring = true, movedTo = afterUnplug))
+        assertFalse(DisplayTarget.stillHold(holding = true, mirroring = true, willMove = true))
     }
 }

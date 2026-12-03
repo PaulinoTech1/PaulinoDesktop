@@ -41,7 +41,7 @@ internal fun SettingsDialog(
     onClose: () -> Unit
 ) {
     Dialog(onDismissRequest = onClose) {
-        Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 8.dp) {
+        Surface(modifier = Modifier.desktopPointer(), shape = MaterialTheme.shapes.medium, tonalElevation = 8.dp) {
             Column(
                 modifier = Modifier.heightIn(max = 560.dp).padding(20.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)

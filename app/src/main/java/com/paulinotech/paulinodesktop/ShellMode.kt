@@ -13,10 +13,11 @@ internal object ShellMode {
 
     /**
      * The tip under the clock. On the monitor, apps open full screen over the desktop (Android decides that), so the tip
-     * says how to come back. Back and Esc send an app to the background, which shows the desktop underneath again.
+     * says how to come back. Back sends an app to the background, which shows the desktop underneath again. Esc is not
+     * mentioned: it goes to the focused app, and Calculator ignored it in testing.
      */
     fun desktopTip(onMonitor: Boolean): String =
-        if (onMonitor) "Apps open full screen on the monitor. Press Esc or Back in an app to return here. Ctrl+Space opens commands."
+        if (onMonitor) "Apps open full screen on the monitor. Press Back in an app to return here. Ctrl+Space opens commands."
         else "The taskbar holds pinned apps. Pin is on each icon in Apps. Ctrl+Space opens commands."
 
     fun taskbarRecent(pinned: List<String>, recent: List<String>): List<String> {

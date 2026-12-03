@@ -150,7 +150,7 @@ fun UbuntuDesktop(
 ) {
     val desktop = ShellMode.showDesktop(wide, overviewOpen, query)
     val overview = wide && !desktop
-    Box(Modifier.fillMaxSize().ubuntuWallpaper(dark)) {
+    Box(Modifier.fillMaxSize().ubuntuWallpaper(dark).desktopPointer()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             UbuntuTopBar(
                 wide = wide,
@@ -295,7 +295,7 @@ private fun UbuntuTopBar(
                     .wrapContentHeight(Alignment.CenterVertically)
                     .semantics { contentDescription = "System menu" }
             )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.desktopPointer()) {
                 DropdownMenuItem(text = { Text("Commands") }, onClick = { menuOpen = false; onCommands() })
                 DropdownMenuItem(text = { Text("Workspaces") }, onClick = { menuOpen = false; onWorkspaces() })
                 DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; onSettings() })

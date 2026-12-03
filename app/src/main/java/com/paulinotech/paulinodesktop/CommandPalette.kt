@@ -63,7 +63,7 @@ fun CommandPalette(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.9f).widthIn(max = 700.dp),
+            modifier = Modifier.fillMaxWidth(0.9f).widthIn(max = 700.dp).desktopPointer(),
             shape = MaterialTheme.shapes.medium,
             tonalElevation = 8.dp
         ) {

@@ -57,7 +57,7 @@ fun WorkspaceDialog(
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f).widthIn(max = 900.dp),
+            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f).widthIn(max = 900.dp).desktopPointer(),
             shape = MaterialTheme.shapes.medium,
             tonalElevation = 8.dp
         ) {

@@ -20,6 +20,13 @@ internal object DisplayTarget {
         return monitor
     }
 
+    /**
+     * The monitor the desktop has already been on during this connection, or [movedTo] unchanged. Being on the monitor
+     * counts even when Android put it there (restore after an update or replug), so [handoff] never moves it again.
+     */
+    fun seenOnMonitor(activityDisplayId: Int, monitor: Int?, movedTo: Int?): Int? =
+        if (monitor != null && monitor != 0 && activityDisplayId == monitor) monitor else movedTo
+
     /** True right after the monitor this process last saw goes away, so the desktop can say why it is on the phone now. */
     fun monitorLost(lastMonitor: Int?, monitor: Int?): Boolean = lastMonitor != null && monitor == null
 
@@ -40,6 +47,7 @@ internal object DisplayTarget {
 
 /** Process-wide, so it survives the activity being recreated or relaunched on the monitor. Cleared when no monitor is connected. */
 internal object DisplayHandoff {
+    /** The monitor the desktop was moved to or seen on during this connection. */
     var movedTo: Int? = null
 
     /** The monitor seen at the last display scan in this process, or null. Survives the activity being recreated on unplug. */

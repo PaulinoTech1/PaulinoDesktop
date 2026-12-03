@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
     // Android's desktop mode can put a window back on a monitor that was unplugged and plugged in again. The move check
     // waits a moment after a display appears so it sees where Android left this window and does not race that restore.
     private val deferredScan = Runnable { scanDisplays() }
+    private val releaseHold = Runnable { holdForMonitor = false }
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
             scanDisplays(allowMove = false)
@@ -524,7 +525,7 @@ class MainActivity : ComponentActivity() {
                     val favorite = app.key in favoriteKeys
                     val favoriteIndex = favoriteKeys.indexOf(app.key)
                     Dialog(onDismissRequest = { menuApp = null }) {
-                        Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 8.dp) {
+                        Surface(modifier = Modifier.desktopPointer(), shape = MaterialTheme.shapes.medium, tonalElevation = 8.dp) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Text(app.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 TextButton(onClick = { menuApp = null; launch(app) }, modifier = Modifier.fillMaxWidth()) { Text("Launch") }
@@ -720,6 +721,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (IconSource.loader === iconLoader) IconSource.loader = null
+        mainHandler.removeCallbacks(releaseHold)
         scope.cancel()
         super.onDestroy()
     }
@@ -964,6 +966,9 @@ class MainActivity : ComponentActivity() {
             message = "The monitor was disconnected."
         }
         DisplayHandoff.lastMonitor = monitor?.displayId
+        // The desktop can reach the monitor without a move by this process: Android restores it after an update or a
+        // replug. Remember that, so a later launch on the phone keeps it there instead of opening a second copy.
+        DisplayHandoff.movedTo = DisplayTarget.seenOnMonitor(currentDisplayId(), monitor?.displayId, DisplayHandoff.movedTo)
         if (monitor == null) {
             DisplayHandoff.movedTo = null
             holdForMonitor = DisplayTarget.stillHold(holdForMonitor, mirroring = false, willMove = false)
@@ -989,6 +994,10 @@ class MainActivity : ComponentActivity() {
     /**
      * Moves the desktop from the phone to the monitor once per connection. See [DisplayTarget.handoff].
      * Returns true while a move is under way or still waiting for this activity to start, false when it stays put.
+     *
+     * MainActivity is singleTask, so this start reuses this task and Android moves it to the monitor. Nothing is finished
+     * and no second desktop is created. Because the start comes from the same fullscreen task, Android keeps it fullscreen
+     * on a desktop-first monitor instead of opening it as a window.
      */
     private fun moveToMonitor(monitorId: Int): Boolean {
         if (isFinishing) return true
@@ -997,14 +1006,16 @@ class MainActivity : ComponentActivity() {
         if (!AppVisibility.started) return true
         DisplayHandoff.movedTo = target
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(target)
-        // Ask for the whole monitor so the desktop opens filling it. Android may still pick another size.
-        frameOf(target)?.let { options.setLaunchBounds(it) }
-        val relaunch = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-        if (paletteOpen) relaunch.putExtra("session", "commands")
+        val move = Intent(this, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (paletteOpen) move.putExtra("session", "commands")
         return try {
-            startActivity(relaunch, options.toBundle())
-            finishAndRemoveTask()
+            startActivity(move, options.toBundle())
+            // If Android keeps the desktop on the phone after all, stop holding the drawing.
+            mainHandler.removeCallbacks(releaseHold)
+            mainHandler.postDelayed(releaseHold, DISPLAY_SETTLE_MS)
             true
         } catch (_: RuntimeException) {
             // The monitor refused the window, so the desktop stays on the phone. The guard keeps this from retrying.
