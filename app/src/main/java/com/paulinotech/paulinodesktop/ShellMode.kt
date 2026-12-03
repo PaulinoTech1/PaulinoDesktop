@@ -24,4 +24,34 @@ internal object ShellMode {
         val pins = pinned.toSet()
         return recent.filter { it !in pins }.distinct()
     }
+
+    /** The dock hint is only for the wide taskbar. On a narrow screen the app list already has Pin, and the hint crowds icons. */
+    fun showDockPinHint(pinnedEmpty: Boolean, compact: Boolean): Boolean = pinnedEmpty && !compact
+
+    fun dockPinHint(): String = "Pin apps from Apps"
+
+    fun emptyDockTip(): String = "Open Apps and pin the ones you want on the taskbar."
+
+    const val FOLDER_VISIBLE = 12
+
+    /** Shown under the visible file names when the chosen folder has more than we list on the desktop. */
+    fun folderOverflow(visible: Int, listed: Int, truncated: Boolean): String? {
+        val hidden = (listed - visible).coerceAtLeast(0)
+        return when {
+            truncated && hidden > 0 -> "$hidden more listed, and the folder may still have more. Open the folder to see the rest."
+            truncated -> "The folder may have more files. Open the folder to see the rest."
+            hidden > 0 -> "$hidden more in this folder. Open the folder to see the rest."
+            else -> null
+        }
+    }
+
+    /** Shortcuts handled while MainActivity is focused. */
+    fun keyboardShortcutLines(): List<Pair<String, String>> = listOf(
+        "Ctrl+Space" to "Commands",
+        "Ctrl+Shift+W" to "Workspaces",
+        "Ctrl+1, Ctrl+2, or Ctrl+3" to "Open the assigned workspace",
+        "Esc" to "Close Commands, a menu, or Apps, or clear search",
+        "Shift+F10" to "App menu for the selected application",
+        "Arrow keys or Enter" to "Open Apps from the desktop, or move the selection in Apps"
+    )
 }

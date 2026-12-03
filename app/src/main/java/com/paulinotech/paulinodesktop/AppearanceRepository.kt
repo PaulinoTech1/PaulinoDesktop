@@ -15,10 +15,15 @@ enum class ThemeMode {
 
 private val Context.appearanceStore by preferencesDataStore(name = "appearance")
 private val themeKey = stringPreferencesKey("theme_mode")
+private val wallpaperKey = stringPreferencesKey("wallpaper")
 
 class AppearanceRepository(private val context: Context) {
     val themeMode = context.appearanceStore.data.map { ThemeMode.parse(it[themeKey]) }
+    val wallpaper = context.appearanceStore.data.map { DesktopWallpaper.parse(it[wallpaperKey]) }
     suspend fun setTheme(mode: ThemeMode) {
         context.appearanceStore.edit { it[themeKey] = mode.name }
+    }
+    suspend fun setWallpaper(choice: DesktopWallpaper) {
+        context.appearanceStore.edit { it[wallpaperKey] = choice.name }
     }
 }

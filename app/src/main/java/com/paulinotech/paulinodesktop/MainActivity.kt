@@ -1,6 +1,11 @@
 package com.paulinotech.paulinodesktop
 
 import android.app.ActivityOptions
+import android.app.SearchManager
+import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -93,6 +98,9 @@ class MainActivity : ComponentActivity() {
     private var workspaceOpen by mutableStateOf(false)
     private var settingsOpen by mutableStateOf(false)
     private var themeMode by mutableStateOf(ThemeMode.DARK)
+    private var wallpaper by mutableStateOf(DesktopWallpaper.AUBERGINE)
+    private var accessOfferOpen by mutableStateOf(false)
+    private lateinit var onboarding: OnboardingRepository
     private var overviewOpen by mutableStateOf(false)
     private var wideLayout by mutableStateOf(false)
     private var selectedWorkspaceId by mutableStateOf<String?>(null)
@@ -134,6 +142,7 @@ class MainActivity : ComponentActivity() {
     private var folderUri by mutableStateOf<String?>(null)
     private var folderName by mutableStateOf<String?>(null)
     private var files by mutableStateOf<List<FolderEntry>>(emptyList())
+    private var filesTruncated by mutableStateOf(false)
     private var clips by mutableStateOf<List<String>>(emptyList())
     private val clipBuffer = ClipBuffer()
     private var pendingWorkspace by mutableStateOf<Int?>(null)
@@ -142,6 +151,11 @@ class MainActivity : ComponentActivity() {
     // waits a moment after a display appears so it sees where Android left this window and does not race that restore.
     private val deferredScan = Runnable { scanDisplays() }
     private val releaseHold = Runnable { holdForMonitor = false }
+    // One check after a phone-launcher tap settles. If the desktop stayed on the monitor, the tap needs nothing more.
+    private val launcherSettle = Runnable {
+        scanDisplays()
+        if (currentDisplayId() != Display.DEFAULT_DISPLAY) DisplayHandoff.launcherAsked = false
+    }
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
             scanDisplays(allowMove = false)
@@ -193,7 +207,13 @@ class MainActivity : ComponentActivity() {
     private val stableTryNano: () -> Unit = { prepareNano(restart = true) }
     private val stableChooseFolder: () -> Unit = { folderPicker.launch(null) }
     private val stableOpenFile: (FolderEntry) -> Unit = { openFile(it) }
+    private val stableOpenFolder: () -> Unit = { openFolder() }
     private val stableForgetFolder: () -> Unit = { forgetFolder() }
+    private val stableWifi: () -> Unit = { openSettingsPanel(Settings.ACTION_WIFI_SETTINGS) }
+    private val stableDisplaySettings: () -> Unit = { openSettingsPanel(Settings.ACTION_DISPLAY_SETTINGS) }
+    private val stableSound: () -> Unit = { openSettingsPanel(Settings.ACTION_SOUND_SETTINGS) }
+    private val stableBluetooth: () -> Unit = { openSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS) }
+    private val stableDismissNote: (String) -> Unit = { PostedNotes.dismiss(it) }
     private val stableUseClip: (String) -> Unit = { useClip(it) }
     private val stableClearClips: () -> Unit = { clearClips() }
     private val stableOpenNote: (String) -> Unit = { PostedNotes.open(it) }
@@ -234,6 +254,7 @@ class MainActivity : ComponentActivity() {
         shortcutRepository = ShortcutRepository(applicationContext)
         workspaceRepository = WorkspaceRepository(applicationContext)
         appearanceRepository = AppearanceRepository(applicationContext)
+        onboarding = OnboardingRepository(applicationContext)
         sessionStore = SessionStore(applicationContext)
         // The hardware scan comes first. ML Kit is initialized only after it, and only if on-device AI is turned on.
         scope.launch {
@@ -286,6 +307,22 @@ class MainActivity : ComponentActivity() {
         }
         scope.launch {
             try {
+                appearanceRepository.wallpaper.collect { wallpaper = it }
+            } catch (error: RuntimeException) {
+                message = "Could not load appearance: ${error.message ?: error.javaClass.simpleName}"
+            }
+        }
+        // First run only: offer notification access once. Nothing is granted or turned on here.
+        if (savedInstanceState == null) scope.launch {
+            try {
+                val offered = onboarding.accessOffered.first()
+                if (Onboarding.shouldOfferAccess(offered, notificationAccessAllowed())) accessOfferOpen = true
+            } catch (_: RuntimeException) {
+                // Without the flag, no prompt is shown; Settings still has the button.
+            }
+        }
+        scope.launch {
+            try {
                 sessionStore.prefs.collect { prefs ->
                     rememberedDisplayId = prefs.displayId
                     sessionOn = prefs.sessionOn
@@ -309,7 +346,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         consumeSessionIntent(intent)
-        holdForMonitor = DisplayTarget.holdOnPhone(currentDisplayId(), connectedMonitorId(), DisplayHandoff.movedTo)
+        if (savedInstanceState == null) noteLauncherTap(intent)
+        holdForMonitor = DisplayTarget.holdOnPhone(currentDisplayId(), connectedMonitorId(), DisplayHandoff.movedTo, DisplayHandoff.launcherAsked)
         setContent {
             // The window background (set above) shows while the desktop may still move to the monitor.
             if (holdForMonitor) return@setContent
@@ -410,12 +448,20 @@ class MainActivity : ComponentActivity() {
                         files = files,
                         onChooseFolder = stableChooseFolder,
                         onOpenFile = stableOpenFile,
+                        onOpenFolder = stableOpenFolder,
                         onForgetFolder = stableForgetFolder,
                         clips = clips,
                         notes = PostedNotes.current,
                         onUseClip = stableUseClip,
                         onClearClips = stableClearClips,
                         onOpenNote = stableOpenNote,
+                        onWifi = stableWifi,
+                        onDisplaySettings = stableDisplaySettings,
+                        onSound = stableSound,
+                        onBluetooth = stableBluetooth,
+                        onDismissNote = stableDismissNote,
+                        filesTruncated = filesTruncated,
+                        wallpaper = wallpaper,
                         onMonitor = !screenMirroring && currentDisplayId() != Display.DEFAULT_DISPLAY
                     )
                 }
@@ -503,6 +549,13 @@ class MainActivity : ComponentActivity() {
                                 message = "Could not save theme: ${error.message ?: error.javaClass.simpleName}"
                             }
                         } },
+                        wallpaper = wallpaper,
+                        onWallpaperChange = { choice -> scope.launch {
+                            try { appearanceRepository.setWallpaper(choice) }
+                            catch (error: RuntimeException) {
+                                message = "Could not save wallpaper: ${error.message ?: error.javaClass.simpleName}"
+                            }
+                        } },
                         sessionOn = sessionOn,
                         onSessionChange = ::setSession,
                         sessionHint = SessionNotice.hint(sessionOn, sessionBlocked),
@@ -519,12 +572,24 @@ class MainActivity : ComponentActivity() {
                         folderName = folderName,
                         onChooseFolder = { settingsOpen = false; folderPicker.launch(null) },
                         onForgetFolder = ::forgetFolder,
-                        onNotificationAccess = {
-                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        },
+                        onNotificationAccess = { openSettingsPanel(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
                         onTryNano = { prepareNano(restart = true) },
                         onClose = { settingsOpen = false }
                     )
+                }
+                if (accessOfferOpen && !settingsOpen) {
+                    Dialog(onDismissRequest = { finishAccessOffer(false) }) {
+                        Surface(modifier = Modifier.desktopPointer(), shape = MaterialTheme.shapes.medium, tonalElevation = 8.dp) {
+                            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(Onboarding.ACCESS_TITLE, style = MaterialTheme.typography.titleMedium)
+                                Text(Onboarding.ACCESS_BODY, style = MaterialTheme.typography.bodyMedium)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { finishAccessOffer(false) }) { Text(Onboarding.ACCESS_LATER) }
+                                    TextButton(onClick = { finishAccessOffer(true) }) { Text(Onboarding.ACCESS_ACCEPT) }
+                                }
+                            }
+                        }
+                    }
                 }
                 menuApp?.let { app ->
                     val favorite = app.key in favoriteKeys
@@ -603,7 +668,9 @@ class MainActivity : ComponentActivity() {
                     KeyEvent.KEYCODE_DPAD_UP -> { paletteIndex = (paletteIndex - 1).coerceAtLeast(0); return true }
                     KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                         val selected = results.getOrNull(paletteIndex)
-                        if (selected == null && nanoBusy) runNanoWhenReady = true
+                        // When web search is the only row, give Gemini Nano its answer first; it falls back to the web.
+                        val onlyWeb = results.size == 1 && selected?.id?.startsWith("web:") == true
+                        if ((selected == null || onlyWeb) && nanoBusy) runNanoWhenReady = true
                         else selected?.let(::runPaletteResult)
                         return true
                     }
@@ -715,6 +782,25 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeSessionIntent(intent)
+        if (noteLauncherTap(intent)) {
+            // Android may still be moving the task to the phone, so check now and once more after it settles.
+            scanDisplays()
+            mainHandler.removeCallbacks(launcherSettle)
+            mainHandler.postDelayed(launcherSettle, DISPLAY_SETTLE_MS)
+        }
+    }
+
+    /** Remembers a phone-launcher tap so the desktop goes back to the monitor. Returns true when one was remembered. */
+    private fun noteLauncherTap(source: Intent?): Boolean {
+        source ?: return false
+        val tap = DisplayTarget.isLauncherTap(
+            source.action,
+            source.hasCategory(Intent.CATEGORY_LAUNCHER),
+            source.getBooleanExtra(DisplayHandoff.EXTRA_SELF_MOVE, false)
+        )
+        if (!DisplayTarget.rememberLauncherTap(tap, connectedMonitorId(), screenMirroring)) return false
+        DisplayHandoff.launcherAsked = true
+        return true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -728,6 +814,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (IconSource.loader === iconLoader) IconSource.loader = null
         mainHandler.removeCallbacks(releaseHold)
+        mainHandler.removeCallbacks(launcherSettle)
         scope.cancel()
         super.onDestroy()
     }
@@ -946,6 +1033,7 @@ class MainActivity : ComponentActivity() {
         if (screenMirroring) {
             // Mirroring never uses the monitor as a second screen, so unplugging it then is not news.
             DisplayHandoff.lastMonitor = null
+            DisplayHandoff.launcherAsked = false
             holdForMonitor = DisplayTarget.stillHold(holdForMonitor, mirroring = true, willMove = false)
         }
         if (screenMirroring || !prefsLoaded) return
@@ -977,9 +1065,12 @@ class MainActivity : ComponentActivity() {
         DisplayHandoff.movedTo = DisplayTarget.seenOnMonitor(currentDisplayId(), monitor?.displayId, DisplayHandoff.movedTo)
         if (monitor == null) {
             DisplayHandoff.movedTo = null
+            DisplayHandoff.launcherAsked = false
             holdForMonitor = DisplayTarget.stillHold(holdForMonitor, mirroring = false, willMove = false)
         } else if (allowMove) {
-            holdForMonitor = DisplayTarget.stillHold(holdForMonitor, mirroring = false, willMove = moveToMonitor(monitor.displayId))
+            // A launcher tap pulled the desktop to the phone: keep the phone blank while it goes back to the monitor.
+            val launcherMove = DisplayHandoff.launcherAsked && currentDisplayId() == Display.DEFAULT_DISPLAY
+            holdForMonitor = DisplayTarget.stillHold(holdForMonitor || launcherMove, mirroring = false, willMove = moveToMonitor(monitor.displayId))
         }
     }
 
@@ -1008,14 +1099,16 @@ class MainActivity : ComponentActivity() {
     private fun moveToMonitor(monitorId: Int): Boolean {
         if (isFinishing) return true
         val here = currentDisplayId()
-        val target = DisplayTarget.handoff(here, monitorId, screenMirroring, DisplayHandoff.movedTo) ?: return false
+        val target = DisplayTarget.handoff(here, monitorId, screenMirroring, DisplayHandoff.movedTo, DisplayHandoff.launcherAsked) ?: return false
         if (!AppVisibility.started) return true
         DisplayHandoff.movedTo = target
+        DisplayHandoff.launcherAsked = false
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(target)
         val move = Intent(this, MainActivity::class.java)
             .setAction(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(DisplayHandoff.EXTRA_SELF_MOVE, true)
         if (paletteOpen) move.putExtra("session", "commands")
         return try {
             startActivity(move, options.toBundle())
@@ -1115,16 +1208,20 @@ class MainActivity : ComponentActivity() {
         val uri = folderUri
         if (uri == null) {
             files = emptyList()
+            filesTruncated = false
             return
         }
         scope.launch {
-            files = try {
-                withContext(Dispatchers.IO) { FolderListing.list(applicationContext, uri) }
+            try {
+                val contents = withContext(Dispatchers.IO) { FolderListing.list(applicationContext, uri) }
+                files = contents.entries
+                filesTruncated = contents.truncated
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 message = "Could not read the folder."
-                emptyList()
+                files = emptyList()
+                filesTruncated = false
             }
         }
     }
@@ -1141,14 +1238,82 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFile(entry: FolderEntry) {
-        val view = Intent(Intent.ACTION_VIEW)
-            .setData(Uri.parse(entry.uri))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val uri = Uri.parse(entry.uri)
+        // A subfolder opens in the Files app like the chosen folder does; it is not listed here (one level only).
+        val view = if (entry.folder) {
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+        } else {
+            Intent(Intent.ACTION_VIEW).setData(uri)
+        }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             val options = if (targetIsExternal()) ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId()) else null
             startActivity(view, options?.toBundle())
         } catch (_: RuntimeException) {
             message = "No application opened ${entry.name}."
+        }
+    }
+
+    private fun openFolder() {
+        val uri = folderUri ?: return
+        val tree = Uri.parse(uri)
+        val document = try {
+            DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        } catch (_: RuntimeException) {
+            tree
+        }
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(document, DocumentsContract.Document.MIME_TYPE_DIR)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            val options = if (targetIsExternal()) ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId()) else null
+            startActivity(view, options?.toBundle())
+        } catch (_: RuntimeException) {
+            message = "No application opened the folder."
+        }
+    }
+
+    private fun notificationAccessAllowed(): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+
+    /** Any answer, including dismissing, counts: the offer never comes back on its own. */
+    private fun finishAccessOffer(accept: Boolean) {
+        accessOfferOpen = false
+        scope.launch {
+            try { onboarding.markAccessOffered() } catch (_: RuntimeException) { }
+        }
+        if (accept) openSettingsPanel(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    }
+
+    private fun searchWeb(query: String) {
+        val options = if (targetIsExternal()) ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId()).toBundle() else null
+        val search = Intent(Intent.ACTION_WEB_SEARCH)
+            .putExtra(SearchManager.QUERY, query)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(search, options)
+            return
+        } catch (_: RuntimeException) {
+            // No app handles web search; fall back to a browser below.
+        }
+        val url = Uri.Builder().scheme("https").authority("www.google.com").path("search")
+            .appendQueryParameter("q", query).build()
+        val browse = Intent(Intent.ACTION_VIEW, url)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(browse, options)
+        } catch (_: RuntimeException) {
+            message = "No application could search the web."
+        }
+    }
+
+    private fun openSettingsPanel(action: String) {
+        val view = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            val options = if (targetIsExternal()) ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId()) else null
+            startActivity(view, options?.toBundle())
+        } catch (_: RuntimeException) {
+            message = "Could not open system settings."
         }
     }
 
@@ -1295,13 +1460,25 @@ class MainActivity : ComponentActivity() {
 
     private fun paletteResults(): List<PaletteResult> {
         val nano = if (nanoEnabled) nanoMatch?.takeIf { it.query == paletteQuery.trim() }?.result else null
-        return (lexicalPalette(paletteQuery) + listOfNotNull(nano)).take(12)
+        val web = webResult(paletteQuery) ?: return (lexicalPalette(paletteQuery) + listOfNotNull(nano)).take(12)
+        return (lexicalPalette(paletteQuery) + listOfNotNull(nano)).take(11) + web
+    }
+
+    private var webCache: PaletteResult? = null
+
+    /** Last row for any typed query; never on the empty palette. Kept outside the lexical list so Nano's gate is unchanged. */
+    private fun webResult(query: String): PaletteResult? {
+        val asked = query.trim()
+        if (asked.isEmpty()) return null
+        webCache?.takeIf { it.id == "web:$asked" }?.let { return it }
+        return PaletteResult("web:$asked", "Search the web for \u201C$asked\u201D", "Web") { searchWeb(asked) }.also { webCache = it }
     }
 
     private var lexQuery: String? = null
     private var lexApps: List<LaunchableApp>? = null
     private var lexFavorites: List<String>? = null
     private var lexProfiles: List<WorkspaceProfile>? = null
+    private var lexSlots: List<String?>? = null
     private var lexResult: List<PaletteResult> = emptyList()
 
     /** Building every row allocates a closure per app, so the last answer is reused until an input changes. */
@@ -1309,18 +1486,20 @@ class MainActivity : ComponentActivity() {
         val currentApps = apps
         val currentFavorites = favoriteKeys
         val currentProfiles = workspaceProfiles
-        if (query == lexQuery && currentApps === lexApps && currentFavorites === lexFavorites && currentProfiles === lexProfiles) return lexResult
+        val currentSlots = shortcutSlots
+        if (query == lexQuery && currentApps === lexApps && currentFavorites === lexFavorites && currentProfiles === lexProfiles && currentSlots === lexSlots) return lexResult
         val built = buildLexicalPalette(query)
         lexQuery = query
         lexApps = currentApps
         lexFavorites = currentFavorites
         lexProfiles = currentProfiles
+        lexSlots = currentSlots
         lexResult = built
         return built
     }
 
     private fun buildLexicalPalette(query: String): List<PaletteResult> {
-        val commands = listOf(
+        val primary = listOf(
             PaletteResult("refresh", "Refresh applications", "Command") { refresh() },
             PaletteResult("desktop", "Show desktop", "Command") {
                 this.query = ""
@@ -1334,15 +1513,28 @@ class MainActivity : ComponentActivity() {
             },
             PaletteResult("workspaces", "Open workspaces", "Command") { workspaceOpen = true },
             PaletteResult("settings", "Open settings", "Command") { settingsOpen = true }
-        ) + workspaceProfiles.map { profile ->
-            PaletteResult("workspace:${profile.id}", "Activate ${profile.name}", "Workspace") { launchWorkspace(profile) }
-        }
-        val launchTargets = apps.map { app ->
-            PaletteResult("app:${app.key}", app.label, app.component.packageName) { launch(app) }
+        )
+        val typedCommands = listOf(
+            PaletteResult("shortcuts", "Keyboard shortcuts", "Command") { settingsOpen = true },
+            PaletteResult("wifi", "Wi-Fi settings", "Command") { openSettingsPanel(Settings.ACTION_WIFI_SETTINGS) },
+            PaletteResult("display", "Display settings", "Command") { openSettingsPanel(Settings.ACTION_DISPLAY_SETTINGS) },
+            PaletteResult("sound", "Sound settings", "Command") { openSettingsPanel(Settings.ACTION_SOUND_SETTINGS) },
+            PaletteResult("bluetooth", "Bluetooth settings", "Command") { openSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS) }
+        )
+        val commands = (if (query.isBlank()) primary else primary + typedCommands) + workspaceProfiles.map { profile ->
+            val shortcut = ShellMode.shortcutLabel(profile.id, shortcutSlots, workspaceProfiles)
+            PaletteResult("workspace:${profile.id}", "Activate ${profile.name}", shortcut ?: "Workspace") { launchWorkspace(profile) }
         }
         val pinned = favoriteKeys.toSet()
-        return AppSearch.filter(commands, query, { it.title }, { it.detail }) +
-            AppSearch.filter(launchTargets, query, { it.title }, { it.detail }, { it.id.removePrefix("app:") in pinned })
+        // Still matched by package name, but shown with the same detail as the application rows.
+        val matches = AppSearch.filter(apps, query, { it.label }, { it.component.packageName }, { it.key in pinned })
+        val showProfiles = apps.asSequence().map { it.user }.distinct().take(2).count() > 1
+        val duplicateLabels = apps.groupingBy { it.label.lowercase() }.eachCount().filter { it.value > 1 }.keys
+        val launchTargets = matches.map { app ->
+            val detail = AppLabels.rowDetail(showProfiles, app.profileLabel, app.component.packageName, app.label.lowercase() in duplicateLabels)
+            PaletteResult("app:${app.key}", app.label, detail ?: "Application") { launch(app) }
+        }
+        return AppSearch.filter(commands, query, { it.title }, { it.detail }) + launchTargets
     }
 
     private fun updatePaletteQuery(value: String) {
@@ -1387,7 +1579,7 @@ class MainActivity : ComponentActivity() {
             nanoMatch = result?.let { NanoMatch(asked, it) }
             if (runNanoWhenReady && paletteOpen) {
                 runNanoWhenReady = false
-                result?.let(::runPaletteResult)
+                (result ?: webResult(asked))?.let(::runPaletteResult)
             }
         }
     }

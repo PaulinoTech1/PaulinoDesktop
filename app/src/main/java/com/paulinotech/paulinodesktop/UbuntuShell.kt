@@ -141,17 +141,25 @@ fun UbuntuDesktop(
     files: List<FolderEntry>,
     onChooseFolder: () -> Unit,
     onOpenFile: (FolderEntry) -> Unit,
+    onOpenFolder: () -> Unit,
     onForgetFolder: () -> Unit,
     clips: List<String>,
     notes: List<PostedNote>,
     onUseClip: (String) -> Unit,
     onClearClips: () -> Unit,
     onOpenNote: (String) -> Unit,
+    onWifi: () -> Unit,
+    onDisplaySettings: () -> Unit,
+    onSound: () -> Unit,
+    onBluetooth: () -> Unit,
+    onDismissNote: (String) -> Unit,
+    filesTruncated: Boolean = false,
+    wallpaper: DesktopWallpaper = DesktopWallpaper.AUBERGINE,
     onMonitor: Boolean = false
 ) {
     val desktop = ShellMode.showDesktop(wide, overviewOpen, query)
     val overview = wide && !desktop
-    Box(Modifier.fillMaxSize().ubuntuWallpaper(dark).desktopPointer()) {
+    Box(Modifier.fillMaxSize().ubuntuWallpaper(dark, wallpaper).desktopPointer()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             UbuntuTopBar(
                 wide = wide,
@@ -163,11 +171,16 @@ fun UbuntuDesktop(
                 onWorkspaces = onEditWorkspaces,
                 onRefresh = onRefresh,
                 onCommands = onCommands,
+                onWifi = onWifi,
+                onDisplaySettings = onDisplaySettings,
+                onSound = onSound,
+                onBluetooth = onBluetooth,
                 clips = clips,
                 notes = notes,
                 onUseClip = onUseClip,
                 onClearClips = onClearClips,
-                onOpenNote = onOpenNote
+                onOpenNote = onOpenNote,
+                onDismissNote = onDismissNote
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (desktop) {
@@ -192,7 +205,9 @@ fun UbuntuDesktop(
                         files = files,
                         onChooseFolder = onChooseFolder,
                         onOpenFile = onOpenFile,
+                        onOpenFolder = onOpenFolder,
                         onForgetFolder = onForgetFolder,
+                        filesTruncated = filesTruncated,
                         tip = ShellMode.desktopTip(onMonitor),
                         modifier = Modifier.fillMaxSize()
                     )
@@ -221,6 +236,7 @@ fun UbuntuDesktop(
                 recent = recentApps.filter { it.key in ShellMode.taskbarRecent(dockApps.map { app -> app.key }, recentApps.map { app -> app.key }) },
                 overview = overview,
                 short = short,
+                compact = compact,
                 onLaunch = onLaunch,
                 onMenu = onMenu,
                 onMove = onMoveFavorite,
@@ -241,11 +257,16 @@ private fun UbuntuTopBar(
     onWorkspaces: () -> Unit,
     onRefresh: () -> Unit,
     onCommands: () -> Unit,
+    onWifi: () -> Unit,
+    onDisplaySettings: () -> Unit,
+    onSound: () -> Unit,
+    onBluetooth: () -> Unit,
     clips: List<String>,
     notes: List<PostedNote>,
     onUseClip: (String) -> Unit,
     onClearClips: () -> Unit,
-    onOpenNote: (String) -> Unit
+    onOpenNote: (String) -> Unit,
+    onDismissNote: (String) -> Unit
 ) {
     val now = rememberNow()
     val status = rememberSessionStatus()
@@ -302,9 +323,13 @@ private fun UbuntuTopBar(
                 DropdownMenuItem(text = { Text("Commands") }, onClick = { menuOpen = false; onCommands() })
                 DropdownMenuItem(text = { Text("Workspaces") }, onClick = { menuOpen = false; onWorkspaces() })
                 DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; onSettings() })
+                DropdownMenuItem(text = { Text("Wi-Fi") }, onClick = { menuOpen = false; onWifi() })
+                DropdownMenuItem(text = { Text("Bluetooth") }, onClick = { menuOpen = false; onBluetooth() })
+                DropdownMenuItem(text = { Text("Display") }, onClick = { menuOpen = false; onDisplaySettings() })
+                DropdownMenuItem(text = { Text("Sound") }, onClick = { menuOpen = false; onSound() })
                 DropdownMenuItem(text = { Text("Refresh applications") }, onClick = { menuOpen = false; onRefresh() })
                 if (clips.isNotEmpty()) {
-                    DropdownMenuItem(text = { Text("Clipboard, this window") }, onClick = {}, enabled = false)
+                    DropdownMenuItem(text = { Text("Clipboard") }, onClick = {}, enabled = false)
                     clips.forEach { clip ->
                         DropdownMenuItem(
                             text = { Text(clip, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -318,7 +343,20 @@ private fun UbuntuTopBar(
                     notes.forEach { note ->
                         DropdownMenuItem(
                             text = { Text("${note.app}: ${note.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            onClick = { menuOpen = false; onOpenNote(note.key) }
+                            onClick = { menuOpen = false; onOpenNote(note.key) },
+                            trailingIcon = if (note.clearable && PostedNotes.canDismiss) {
+                                {
+                                    Text(
+                                        "Dismiss",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { onDismissNote(note.key) }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            .semantics { contentDescription = "Dismiss ${note.app} notification" }
+                                    )
+                                }
+                            } else null
                         )
                     }
                 }
@@ -333,6 +371,7 @@ private fun Taskbar(
     recent: List<LaunchableApp>,
     overview: Boolean,
     short: Boolean,
+    compact: Boolean,
     onLaunch: (LaunchableApp) -> Unit,
     onMenu: (LaunchableApp) -> Unit,
     onMove: (LaunchableApp, Int) -> Unit,
@@ -356,18 +395,18 @@ private fun Taskbar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 items(pinned, key = { "pin:${it.key}" }) { app ->
-                    TaskbarIcon(app, short, pinned = true, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = { onMove(app, it) })
+                    TaskbarIcon(app, short, compact, pinned = true, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = { onMove(app, it) })
                 }
                 if (recent.isNotEmpty()) {
                     item(key = "recent-divider") { TaskbarDivider() }
                     items(recent, key = { "recent:${it.key}" }) { app ->
-                        TaskbarIcon(app, short, pinned = false, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = null)
+                        TaskbarIcon(app, short, compact, pinned = false, onLaunch = { onLaunch(app) }, onMenu = { onMenu(app) }, onMove = null)
                     }
                 }
-                if (pinned.isEmpty()) {
+                if (ShellMode.showDockPinHint(pinned.isEmpty(), compact)) {
                     item(key = "pin-hint") {
                         Text(
-                            "Pin apps from the grid",
+                            ShellMode.dockPinHint(),
                             color = Color.White,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
@@ -389,6 +428,7 @@ private fun TaskbarDivider() {
 private fun TaskbarIcon(
     app: LaunchableApp,
     short: Boolean,
+    compact: Boolean,
     pinned: Boolean,
     onLaunch: () -> Unit,
     onMenu: () -> Unit,
@@ -423,7 +463,9 @@ private fun TaskbarIcon(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AppIcon(app, if (short) 28.dp else 36.dp)
-        Text(app.label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+        if (!compact) {
+            Text(app.label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+        }
         Box(Modifier.padding(top = 3.dp).size(width = 16.dp, height = 3.dp).background(if (pinned) Orange else Color.Transparent, RoundedCornerShape(2.dp)))
     }
 }
@@ -474,7 +516,9 @@ private fun DesktopStage(
     files: List<FolderEntry>,
     onChooseFolder: () -> Unit,
     onOpenFile: (FolderEntry) -> Unit,
+    onOpenFolder: () -> Unit,
     onForgetFolder: () -> Unit,
+    filesTruncated: Boolean,
     tip: String,
     modifier: Modifier
 ) {
@@ -517,7 +561,7 @@ private fun DesktopStage(
             }
         }
         if (dockEmpty) {
-            Text("Open Apps and choose Pin. Right-click a taskbar icon to unpin it or move it.", color = muted, style = MaterialTheme.typography.bodyMedium)
+            Text(ShellMode.emptyDockTip(), color = muted, style = MaterialTheme.typography.bodyMedium)
         }
         if (loading) Text("Loading applications…", color = ink, style = MaterialTheme.typography.bodyLarge)
         StatusLine(message, ink)
@@ -532,7 +576,7 @@ private fun DesktopStage(
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(workspaces, key = { it.id }) { profile ->
-                WorkspaceCard(profile, ShellMode.shortcutLabel(profile.id, shortcutSlots, workspaces), onClick = { onOpenWorkspace(profile) })
+                WorkspaceCard(profile, ShellMode.shortcutLabel(profile.id, shortcutSlots, workspaces), onClick = { if (profile.appKeys.isEmpty()) onEditWorkspaces() else onOpenWorkspace(profile) })
             }
         }
         Text("Files", color = ink, style = MaterialTheme.typography.titleLarge)
@@ -546,17 +590,23 @@ private fun DesktopStage(
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(folderName, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text("Open", color = ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenFolder))
                 Text("Forget", color = ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onForgetFolder))
             }
-            if (files.isEmpty()) Text("This folder has no files in the top level.", color = muted)
-            files.take(12).forEach { entry ->
+            if (files.isEmpty() && !filesTruncated) Text("This folder is empty.", color = muted)
+            val visibleFiles = files.take(ShellMode.FOLDER_VISIBLE)
+            visibleFiles.forEach { entry ->
                 Text(
-                    entry.name,
+                    if (entry.folder) "${entry.name}/" else entry.name,
                     color = ink,
+                    fontWeight = if (entry.folder) FontWeight.SemiBold else null,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable { onOpenFile(entry) }
                 )
+            }
+            ShellMode.folderOverflow(visibleFiles.size, files.size, filesTruncated)?.let { overflow ->
+                Text(overflow, color = muted, style = MaterialTheme.typography.bodyMedium)
             }
         }
         Text("Recent", color = ink, style = MaterialTheme.typography.titleLarge)
@@ -662,8 +712,8 @@ private fun Overview(
                 style = MaterialTheme.typography.labelLarge
             )
             if (!loading && visible.isEmpty()) Text("No matching applications")
+            val duplicateLabels = visible.groupingBy { it.label.lowercase() }.eachCount().filter { it.value > 1 }.keys
             if (wide) {
-                val duplicateLabels = visible.groupingBy { it.label.lowercase() }.eachCount().filter { it.value > 1 }.keys
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(128.dp),
                     state = gridState,
@@ -680,7 +730,8 @@ private fun Overview(
             } else {
                 LazyColumn(state = listState, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(visible, key = { _, app -> app.key }) { index, app ->
-                        AppCard(app, index == selectedIndex, showProfiles, app.key in favoriteKeys, grid = false, onLaunch = { onLaunch(app) }, onFavorite = { onFavorite(app) }, onMenu = { onMenu(app) })
+                        val packageHint = if (app.label.lowercase() in duplicateLabels) AppLabels.packageHint(app.component.packageName) else null
+                        AppCard(app, index == selectedIndex, showProfiles, app.key in favoriteKeys, grid = false, packageHint = packageHint, onLaunch = { onLaunch(app) }, onFavorite = { onFavorite(app) }, onMenu = { onMenu(app) })
                     }
                 }
             }
@@ -750,8 +801,9 @@ private fun AppCard(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(interactionSource = interaction, indication = null, onClick = onLaunch)
                 )
-                if (showProfile) Text(app.profileLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                else if (packageHint != null) Text(packageHint, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                AppLabels.rowDetail(showProfile, app.profileLabel, app.component.packageName, packageHint != null)?.let { detail ->
+                    Text(detail, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                }
                 Text(
                     if (favorite) "Pinned" else "Pin",
                     color = readableAccent(),
@@ -772,14 +824,15 @@ private fun AppCard(
                     AppIcon(app, 36.dp)
                     Column(Modifier.weight(1f)) {
                         Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val detail = if (showProfile) "${app.profileLabel} · ${app.component.packageName}" else app.component.packageName
-                        Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        AppLabels.rowDetail(showProfile, app.profileLabel, app.component.packageName, packageHint != null)?.let { detail ->
+                            Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 IconButton(
                     onClick = onFavorite,
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).semantics {
-                        contentDescription = if (favorite) "Remove ${app.label} from favorites" else "Add ${app.label} to favorites"
+                        contentDescription = if (favorite) "Unpin ${app.label} from the taskbar" else "Pin ${app.label} to the taskbar"
                     }
                 ) { Text(if (favorite) "★" else "☆", color = if (favorite) readableAccent() else MaterialTheme.colorScheme.onSurface) }
             }
@@ -897,15 +950,13 @@ private fun Modifier.desktopScrim(dark: Boolean): Modifier = drawWithCache {
     onDrawBehind { drawRect(brush) }
 }
 
-private fun Modifier.ubuntuWallpaper(dark: Boolean): Modifier = drawWithCache {
-    val colors = if (dark) {
-        listOf(argb(0x2C001E), argb(0x4A1540), argb(0x77216F), argb(0xA33A28), argb(0xE95420))
-    } else {
-        listOf(argb(0xF6F5F4), argb(0xF8E6DC), argb(0xF3E4F1), argb(0xE7E2DE))
-    }
+/** Drawn inside this window only. The Android/Pixel system wallpaper is never read or changed. */
+private fun Modifier.ubuntuWallpaper(dark: Boolean, wallpaper: DesktopWallpaper): Modifier = drawWithCache {
+    val palette = WallpaperPalettes.of(wallpaper, dark)
+    val colors = palette.gradient.map { argb(it) }
     val brush = Brush.linearGradient(colors, Offset.Zero, Offset(size.width, size.height))
-    val orange = argb(0xE95420, if (dark) 0.28f else 0.18f)
-    val purple = argb(0x77216F, if (dark) 0.45f else 0.16f)
+    val orange = argb(palette.glowTop, if (dark) 0.28f else 0.18f)
+    val purple = argb(palette.glowBottom, if (dark) 0.45f else 0.16f)
     onDrawBehind {
         drawRect(brush)
         drawCircle(orange, size.minDimension * 0.42f, Offset(size.width * 0.84f, size.height * 0.06f))

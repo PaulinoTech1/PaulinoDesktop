@@ -22,6 +22,8 @@ import androidx.compose.ui.window.Dialog
 internal fun SettingsDialog(
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    wallpaper: DesktopWallpaper,
+    onWallpaperChange: (DesktopWallpaper) -> Unit,
     sessionOn: Boolean,
     onSessionChange: (Boolean) -> Unit,
     sessionHint: String?,
@@ -48,13 +50,22 @@ internal fun SettingsDialog(
                 modifier = Modifier.heightIn(max = 560.dp).padding(20.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Appearance", style = MaterialTheme.typography.titleLarge)
+                Text("Settings", style = MaterialTheme.typography.titleLarge)
+                Text("Appearance", style = MaterialTheme.typography.titleMedium)
                 Text("Theme", style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         val label = mode.name.lowercase().replaceFirstChar(Char::uppercase)
                         if (mode == themeMode) Button(onClick = { onThemeChange(mode) }) { Text(label, maxLines = 1, softWrap = false) }
                         else OutlinedButton(onClick = { onThemeChange(mode) }) { Text(label, maxLines = 1, softWrap = false) }
+                    }
+                }
+                Text("Wallpaper", style = MaterialTheme.typography.titleMedium)
+                Text("Shown only behind Paulino Desktop. Your phone's own wallpaper does not change.", style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopWallpaper.entries.forEach { choice ->
+                        if (choice == wallpaper) Button(onClick = { onWallpaperChange(choice) }) { Text(choice.label, maxLines = 1, softWrap = false) }
+                        else OutlinedButton(onClick = { onWallpaperChange(choice) }) { Text(choice.label, maxLines = 1, softWrap = false) }
                     }
                 }
                 Text("Session", style = MaterialTheme.typography.titleMedium)
@@ -64,6 +75,11 @@ internal fun SettingsDialog(
                 if (sessionHint != null) {
                     Text(sessionHint, style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton(onClick = onNotificationSettings, modifier = Modifier.fillMaxWidth()) { Text("Open notification settings") }
+                }
+                Text("Keyboard", style = MaterialTheme.typography.titleMedium)
+                Text("These shortcuts work while Paulino Desktop is focused. To use Commands or a workspace from another app, turn on the session notification.", style = MaterialTheme.typography.bodyMedium)
+                ShellMode.keyboardShortcutLines().forEach { (key, action) ->
+                    Text("$key  ·  $action", style = MaterialTheme.typography.bodyMedium)
                 }
                 Text("Screen mirroring", style = MaterialTheme.typography.titleMedium)
                 Text(ScreenMirror.SETTINGS_BLURB, style = MaterialTheme.typography.bodyMedium)
@@ -100,7 +116,7 @@ internal fun SettingsDialog(
                     }
                 }
                 OutlinedButton(onClick = onRefreshHardware, modifier = Modifier.fillMaxWidth()) { Text("Refresh device info") }
-                Text("Apps that do not advertise a launcher icon stay hidden. Keyboard shortcuts work while this window is focused. The session notification is the control that works from another window.", style = MaterialTheme.typography.bodySmall)
+                Text("Apps that do not advertise a launcher icon stay hidden.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
             }
         }

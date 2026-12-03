@@ -36,6 +36,8 @@ internal object ResourceBudget {
     /** Icons never decode above this, which is the 3x density size of the largest icon. */
     const val ICON_MAX_PX = 144
     const val CLIP_LIMIT = 4
+    /** Top-level files listed from the chosen folder. The desktop shows a shorter visible slice. */
+    const val FOLDER_LIMIT = 48
 
     fun iconPx(density: Float): Int =
         Math.ceil((ICON_DP * density).toDouble()).toInt().coerceIn(ICON_DP, ICON_MAX_PX)

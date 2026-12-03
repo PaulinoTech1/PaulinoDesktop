@@ -9,16 +9,29 @@ internal object DisplayTarget {
 
     /**
      * Where the desktop should move itself, or null to stay put. It moves only from the phone (display 0) to a connected
-     * monitor, only with mirroring off, and only once per monitor connection: [movedTo] is the monitor it already moved to
-     * in this process. So it cannot loop, and it does not fight a user who brings the desktop back to the phone.
-     * Unplugging the monitor clears [movedTo], so plugging it back in moves the desktop again.
+     * monitor, and only with mirroring off. On its own it moves once per monitor connection: [movedTo] is the monitor it
+     * already moved to in this process, so it cannot loop and it leaves alone a desktop that Android or the user put on
+     * the phone some other way. A tap on its icon in the phone launcher ([launcherAsked]) is different: the desktop belongs
+     * on the monitor, so that tap sends it back there even after an earlier move. Unplugging the monitor clears [movedTo],
+     * so plugging it back in moves the desktop again.
      */
-    fun handoff(activityDisplayId: Int, monitor: Int?, mirroring: Boolean, movedTo: Int?): Int? {
+    fun handoff(activityDisplayId: Int, monitor: Int?, mirroring: Boolean, movedTo: Int?, launcherAsked: Boolean = false): Int? {
         if (mirroring || monitor == null || monitor == 0) return null
         if (activityDisplayId != 0) return null
-        if (monitor == movedTo) return null
+        if (monitor == movedTo && !launcherAsked) return null
         return monitor
     }
+
+    /**
+     * True for a start from a launcher icon (MAIN + LAUNCHER) that this app did not send itself. Its own move to the
+     * monitor uses the same action and category, so it carries a marker and never counts.
+     */
+    fun isLauncherTap(action: String?, launcherCategory: Boolean, fromSelf: Boolean): Boolean =
+        action == "android.intent.action.MAIN" && launcherCategory && !fromSelf
+
+    /** A launcher tap is remembered only when it could matter: a monitor is connected and mirroring is off. */
+    fun rememberLauncherTap(tap: Boolean, monitor: Int?, mirroring: Boolean): Boolean =
+        tap && !mirroring && monitor != null && monitor != 0
 
     /**
      * The monitor the desktop has already been on during this connection, or [movedTo] unchanged. Being on the monitor
@@ -34,8 +47,8 @@ internal object DisplayTarget {
      * True when a fresh desktop on the phone may be about to move to the monitor. The mirroring setting is not loaded yet
      * at that point, so the phone shows the plain background instead of drawing a desktop that disappears a moment later.
      */
-    fun holdOnPhone(activityDisplayId: Int, monitor: Int?, movedTo: Int?): Boolean =
-        handoff(activityDisplayId, monitor, mirroring = false, movedTo = movedTo) != null
+    fun holdOnPhone(activityDisplayId: Int, monitor: Int?, movedTo: Int?, launcherAsked: Boolean = false): Boolean =
+        handoff(activityDisplayId, monitor, mirroring = false, movedTo = movedTo, launcherAsked = launcherAsked) != null
 
     /**
      * After settings are known, keep the blank hold only if a move is still expected. Mirroring, a failed move, or no
@@ -52,4 +65,13 @@ internal object DisplayHandoff {
 
     /** The monitor seen at the last display scan in this process, or null. Survives the activity being recreated on unplug. */
     var lastMonitor: Int? = null
+
+    /**
+     * A phone-launcher tap is waiting to send the desktop back to the monitor. Process-wide because Android may recreate
+     * the activity when it moves the task to the phone. Cleared once the move starts, on unplug, or with mirroring on.
+     */
+    var launcherAsked: Boolean = false
+
+    /** Extra on this app's own move intent, so that start is never mistaken for a launcher tap. */
+    const val EXTRA_SELF_MOVE = "com.paulinotech.paulinodesktop.SELF_MOVE"
 }

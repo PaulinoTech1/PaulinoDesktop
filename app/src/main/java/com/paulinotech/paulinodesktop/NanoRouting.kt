@@ -112,6 +112,16 @@ internal object AppLabels {
         val parts = packageName.split('.').filter { it.isNotBlank() && it != "com" && it != "org" && it != "net" }
         return if (parts.size >= 2) parts.takeLast(2).joinToString(".") else packageName
     }
+
+    /** Secondary line under an app name. Hidden unless a work profile or a duplicate label needs it. */
+    fun rowDetail(showProfile: Boolean, profileLabel: String, packageName: String, duplicateLabel: Boolean): String? {
+        val hint = if (duplicateLabel) packageHint(packageName) else null
+        return when {
+            showProfile && hint != null -> "$profileLabel · $hint"
+            showProfile -> profileLabel
+            else -> hint
+        }
+    }
 }
 
 internal object WindowLayout {

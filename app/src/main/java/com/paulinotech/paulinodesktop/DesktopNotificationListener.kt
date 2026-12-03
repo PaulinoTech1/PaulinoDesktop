@@ -9,7 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-data class PostedNote(val key: String, val app: String, val title: String, val body: String)
+data class PostedNote(val key: String, val app: String, val title: String, val body: String, val clearable: Boolean = false)
 
 /** Main-thread only. While the app is not visible the list is not updated. It is read once when the app becomes visible. */
 internal object PostedNotes {
@@ -18,13 +18,23 @@ internal object PostedNotes {
     private val opens = mutableMapOf<String, PendingIntent?>()
     private var stale = true
     private var refresher: (() -> Unit)? = null
+    private var dismisser: ((String) -> Unit)? = null
 
-    fun attach(refresh: () -> Unit) {
+    /** True only while Android has the listener connected, which is only after the user allowed notification access. */
+    val canDismiss: Boolean get() = dismisser != null
+
+    fun attach(refresh: () -> Unit, dismiss: (String) -> Unit) {
         refresher = refresh
+        dismisser = dismiss
     }
 
     fun detach() {
         refresher = null
+        dismisser = null
+    }
+
+    fun dismiss(key: String) {
+        dismisser?.invoke(key)
     }
 
     fun markStale() {
@@ -68,8 +78,17 @@ class DesktopNotificationListener : NotificationListenerService() {
     )
 
     override fun onListenerConnected() {
-        PostedNotes.attach(::refreshNow)
+        PostedNotes.attach(::refreshNow, ::dismiss)
         request()
+    }
+
+    /** Uses the connection Android already gave this listener; Android then reports the removal like any other. */
+    private fun dismiss(key: String) {
+        try {
+            cancelNotification(key)
+        } catch (_: RuntimeException) {
+            // The listener was disconnected or the notification is already gone.
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -112,7 +131,7 @@ class DesktopNotificationListener : NotificationListenerService() {
                     val title = extras?.getCharSequence("android.title")?.toString().orEmpty()
                     val body = extras?.getCharSequence("android.text")?.toString().orEmpty()
                     val label = labels.get(note.packageName)
-                    PostedNote(note.key, label, title.ifBlank { label }, body) to note.notification.contentIntent
+                    PostedNote(note.key, label, title.ifBlank { label }, body, note.isClearable) to note.notification.contentIntent
                 }
         } catch (_: SecurityException) {
             emptyList()

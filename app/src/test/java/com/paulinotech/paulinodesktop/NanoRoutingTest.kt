@@ -55,6 +55,16 @@ class NanoRoutingTest {
         assertEquals("paulinotech.atlas", AppLabels.packageHint("dev.paulinotech.atlas"))
     }
 
+    @Test fun rowDetailStaysHiddenForAUniqueApp() {
+        assertEquals(null, AppLabels.rowDetail(showProfile = false, profileLabel = "Personal", packageName = "com.google.android.calculator", duplicateLabel = false))
+    }
+
+    @Test fun rowDetailShowsAShortHintOnlyWhenTheLabelIsShared() {
+        assertEquals("android.calculator", AppLabels.rowDetail(showProfile = false, profileLabel = "Personal", packageName = "com.google.android.calculator", duplicateLabel = true))
+        assertEquals("Personal", AppLabels.rowDetail(showProfile = true, profileLabel = "Personal", packageName = "com.google.android.calculator", duplicateLabel = false))
+        assertEquals("Work · android.calculator", AppLabels.rowDetail(showProfile = true, profileLabel = "Work", packageName = "com.google.android.calculator", duplicateLabel = true))
+    }
+
     @Test fun oneWindowUsesTheInsetDisplay() {
         assertEquals(listOf(WindowTile(24, 24, 1896, 1056)), WindowLayout.tiles(0, 0, 1920, 1080, 1))
     }

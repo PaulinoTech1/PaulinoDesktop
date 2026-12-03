@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original Paulino Desktop mark: a monitor outline on a stand with one orange dot. Keeps to the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:fillColor="#00000000"
+        android:pathData="M37,37 L71,37 Q73,37 73,39 L73,63 Q73,65 71,65 L37,65 Q35,65 35,63 L35,39 Q35,37 37,37 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M51,66 L57,66 L57,72 L51,72 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45,71 L63,71 Q65,71 65,73 Q65,75 63,75 L45,75 Q43,75 43,73 Q43,71 45,71 Z" />
+    <path
+        android:fillColor="#E95420"
+        android:pathData="M54,46 A5,5 0 1,1 53.99,46 Z" />
+</vector>

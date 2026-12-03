@@ -92,7 +92,7 @@ class DisplayHandoffTest {
     }
 
     @Test fun launchOnThePhoneWhileTheDesktopIsOnTheMonitorDoesNotOpenASecondOne() {
-        // The 11:57 case: restored on monitor 6 by Android, then a launcher start pulled it to the phone.
+        // Restored on monitor 6 by Android, then put on the phone some other way (not a launcher tap): it is left there.
         var movedTo: Int? = null
         movedTo = DisplayTarget.seenOnMonitor(activityDisplayId = 6, monitor = 6, movedTo = movedTo)
         // Now on the phone: no move back, no hold, it draws right away.
@@ -111,6 +111,29 @@ class DisplayHandoffTest {
         assertNull(DisplayTarget.handoff(activityDisplayId = 0, monitor = 6, mirroring = false, movedTo = movedTo))
         movedTo = DisplayTarget.seenOnMonitor(activityDisplayId = 6, monitor = 6, movedTo = movedTo)
         assertNull(DisplayTarget.handoff(activityDisplayId = 6, monitor = 6, mirroring = false, movedTo = movedTo))
+    }
+
+    @Test fun launcherTapSendsTheDesktopBackToTheMonitor() {
+        // Already moved once this connection, then the phone launcher pulled it to the phone. The tap sends it back.
+        assertEquals(6, DisplayTarget.handoff(activityDisplayId = 0, monitor = 6, mirroring = false, movedTo = 6, launcherAsked = true))
+        assertTrue(DisplayTarget.holdOnPhone(activityDisplayId = 0, monitor = 6, movedTo = 6, launcherAsked = true))
+    }
+
+    @Test fun launcherTapNeverMovesWithMirroringWithoutAMonitorOrWhenAlreadyThere() {
+        assertNull(DisplayTarget.handoff(activityDisplayId = 0, monitor = 6, mirroring = true, movedTo = 6, launcherAsked = true))
+        assertNull(DisplayTarget.handoff(activityDisplayId = 0, monitor = null, mirroring = false, movedTo = null, launcherAsked = true))
+        assertNull(DisplayTarget.handoff(activityDisplayId = 6, monitor = 6, mirroring = false, movedTo = 6, launcherAsked = true))
+    }
+
+    @Test fun onlyARealLauncherTapCounts() {
+        assertTrue(DisplayTarget.isLauncherTap("android.intent.action.MAIN", launcherCategory = true, fromSelf = false))
+        assertFalse(DisplayTarget.isLauncherTap("android.intent.action.MAIN", launcherCategory = true, fromSelf = true))
+        assertFalse(DisplayTarget.isLauncherTap("android.intent.action.MAIN", launcherCategory = false, fromSelf = false))
+        assertFalse(DisplayTarget.isLauncherTap(null, launcherCategory = false, fromSelf = false))
+        assertTrue(DisplayTarget.rememberLauncherTap(tap = true, monitor = 6, mirroring = false))
+        assertFalse(DisplayTarget.rememberLauncherTap(tap = true, monitor = 6, mirroring = true))
+        assertFalse(DisplayTarget.rememberLauncherTap(tap = true, monitor = null, mirroring = false))
+        assertFalse(DisplayTarget.rememberLauncherTap(tap = false, monitor = 6, mirroring = false))
     }
 
     @Test fun unplugThenReplugMovesAgainButMirroringNeverDoes() {
