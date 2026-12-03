@@ -6,4 +6,42 @@ internal object DisplayTarget {
         if (remembered != null && remembered != 0 && remembered in connected) return remembered
         return activityDisplayId
     }
+
+    /**
+     * Where the desktop should move itself, or null to stay put. It moves only from the phone (display 0) to a connected
+     * monitor, only with mirroring off, and only once per monitor connection: [movedTo] is the monitor it already moved to
+     * in this process. So it cannot loop, and it does not fight a user who brings the desktop back to the phone.
+     * Unplugging the monitor clears [movedTo], so plugging it back in moves the desktop again.
+     */
+    fun handoff(activityDisplayId: Int, monitor: Int?, mirroring: Boolean, movedTo: Int?): Int? {
+        if (mirroring || monitor == null || monitor == 0) return null
+        if (activityDisplayId != 0) return null
+        if (monitor == movedTo) return null
+        return monitor
+    }
+
+    /** True right after the monitor this process last saw goes away, so the desktop can say why it is on the phone now. */
+    fun monitorLost(lastMonitor: Int?, monitor: Int?): Boolean = lastMonitor != null && monitor == null
+
+    /**
+     * True when a fresh desktop on the phone may be about to move to the monitor. The mirroring setting is not loaded yet
+     * at that point, so the phone shows the plain background instead of drawing a desktop that disappears a moment later.
+     */
+    fun holdOnPhone(activityDisplayId: Int, monitor: Int?, movedTo: Int?): Boolean =
+        handoff(activityDisplayId, monitor, mirroring = false, movedTo = movedTo) != null
+
+    /**
+     * After settings are known, keep the blank hold only if a move is still expected. Mirroring, a failed move, or no
+     * monitor all draw the desktop on the phone. The first call uses mirroring=false because that setting is not loaded yet.
+     */
+    fun stillHold(holding: Boolean, mirroring: Boolean, willMove: Boolean): Boolean =
+        holding && !mirroring && willMove
+}
+
+/** Process-wide, so it survives the activity being recreated or relaunched on the monitor. Cleared when no monitor is connected. */
+internal object DisplayHandoff {
+    var movedTo: Int? = null
+
+    /** The monitor seen at the last display scan in this process, or null. Survives the activity being recreated on unplug. */
+    var lastMonitor: Int? = null
 }

@@ -73,6 +73,8 @@ import kotlinx.coroutines.withContext
 import com.google.mlkit.common.MlKit
 import java.util.UUID
 
+private const val DISPLAY_SETTLE_MS = 1_000L
+
 class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var launcherApps: LauncherApps
@@ -110,6 +112,8 @@ class MainActivity : ComponentActivity() {
     private var tierChoice by mutableStateOf(TierChoice.AUTO)
     private val detectedTier by lazy { TierClassifier.classify(HardwareReader.readSpecs(applicationContext)) }
     private var prefsLoaded = false
+    // Set only when the desktop starts on the phone with a monitor attached; cleared once the move or the stay is decided.
+    private var holdForMonitor by mutableStateOf(false)
     private var hardware by mutableStateOf<HardwareSnapshot?>(null)
     private val catalogCache = ConcurrentHashMap<String, CachedApp>()
     @Volatile private var iconSources: Map<String, android.content.pm.LauncherActivityInfo> = emptyMap()
@@ -132,8 +136,16 @@ class MainActivity : ComponentActivity() {
     private var clips by mutableStateOf<List<String>>(emptyList())
     private val clipBuffer = ClipBuffer()
     private var pendingWorkspace by mutableStateOf<Int?>(null)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    // Android's desktop mode can put a window back on a monitor that was unplugged and plugged in again. The move check
+    // waits a moment after a display appears so it sees where Android left this window and does not race that restore.
+    private val deferredScan = Runnable { scanDisplays() }
     private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) = scanDisplays()
+        override fun onDisplayAdded(displayId: Int) {
+            scanDisplays(allowMove = false)
+            mainHandler.removeCallbacks(deferredScan)
+            mainHandler.postDelayed(deferredScan, DISPLAY_SETTLE_MS)
+        }
         override fun onDisplayRemoved(displayId: Int) = scanDisplays()
         override fun onDisplayChanged(displayId: Int) = Unit
     }
@@ -289,11 +301,15 @@ class MainActivity : ComponentActivity() {
                     syncSessionNotification()
                 }
             } catch (error: RuntimeException) {
+                holdForMonitor = false
                 message = "Could not load the session: ${error.message ?: error.javaClass.simpleName}"
             }
         }
         consumeSessionIntent(intent)
+        holdForMonitor = DisplayTarget.holdOnPhone(currentDisplayId(), connectedMonitorId(), DisplayHandoff.movedTo)
         setContent {
+            // The window background (set above) shows while the desktop may still move to the monitor.
+            if (holdForMonitor) return@setContent
             val dark = themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && isSystemInDarkTheme())
             val colors = remember(dark) { if (dark) darkColorScheme(
                     primary = Color(0xFFE95420),
@@ -395,7 +411,8 @@ class MainActivity : ComponentActivity() {
                         clips = clips,
                         notes = PostedNotes.current,
                         onUseClip = stableUseClip,
-                        onOpenNote = stableOpenNote
+                        onOpenNote = stableOpenNote,
+                        onMonitor = !screenMirroring && currentDisplayId() != Display.DEFAULT_DISPLAY
                     )
                 }
                 LaunchedEffect(nanoEnabled, nano.phase is NanoPhase.Ready, recentKeys, workspaceProfiles, loading) {
@@ -537,6 +554,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Activity.dispatchKeyEvent is public. Lint flags ComponentActivity's override as RestrictedApi, but that is the
+    // required super call so Compose dialogs and the default key path still receive events.
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (event.keyCode == KeyEvent.KEYCODE_WINDOW && event.repeatCount == 0 && !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed) {
@@ -660,17 +680,18 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         AppVisibility.started = true
         PostedNotes.refreshIfStale()
-        getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, mainHandler)
         scanDisplays()
         getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
         clips = clipBuffer.add(clipboardText())
-        launcherApps.registerCallback(changes, Handler(Looper.getMainLooper()))
+        launcherApps.registerCallback(changes, mainHandler)
         refresh()
     }
 
     override fun onStop() {
         AppVisibility.started = false
         getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
+        mainHandler.removeCallbacks(deferredScan)
         getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         launcherApps.unregisterCallback(changes)
         super.onStop()
@@ -804,24 +825,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun readHardware() {
-        val currentDisplay = display?.displayId ?: Display.DEFAULT_DISPLAY
+        val currentDisplay = currentDisplayId()
         hardware = withContext(Dispatchers.IO) { HardwareReader.read(applicationContext, currentDisplay) }
     }
 
     private fun profileLabel(user: UserHandle): String {
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            val type = try {
+        val type = if (Build.VERSION.SDK_INT >= 35) {
+            try {
                 launcherApps.getLauncherUserInfo(user)?.userType
             } catch (_: RuntimeException) {
                 null
             }
-            when (type) {
-                UserManager.USER_TYPE_PROFILE_MANAGED -> return "Work"
-                UserManager.USER_TYPE_PROFILE_PRIVATE -> return "Private"
-                UserManager.USER_TYPE_PROFILE_CLONE -> return "Clone"
-            }
+        } else {
+            null
         }
-        return if (user == Process.myUserHandle()) "Personal" else "Profile"
+        return PlatformGuards.profileLabel(Build.VERSION.SDK_INT, type, user == Process.myUserHandle())
     }
 
     private fun launch(app: LaunchableApp) {
@@ -888,7 +906,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun targetDisplayId(): Int = DisplayTarget.choose(
-        display?.displayId ?: Display.DEFAULT_DISPLAY,
+        currentDisplayId(),
         rememberedDisplayId,
         connectedDisplays,
         screenMirroring
@@ -913,12 +931,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun scanDisplays() {
+    private fun scanDisplays(allowMove: Boolean = true) {
         val manager = getSystemService(DisplayManager::class.java) ?: return
         val displays = manager.displays.toList()
         connectedDisplays = displays.map { it.displayId }.toSet()
+        if (screenMirroring) {
+            // Mirroring never uses the monitor as a second screen, so unplugging it then is not news.
+            DisplayHandoff.lastMonitor = null
+            holdForMonitor = DisplayTarget.stillHold(holdForMonitor, mirroring = true, willMove = false)
+        }
         if (screenMirroring || !prefsLoaded) return
-        val external = displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
+        // A physical monitor is preferred over a Cast or virtual display when both are connected.
+        val monitor = displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && isMonitor(it) }
+        val external = monitor ?: displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
         if (external != null) {
             if (externalMissing) message = "The monitor is back."
             externalMissing = false
@@ -934,6 +959,56 @@ class MainActivity : ComponentActivity() {
             }
         } else {
             externalMissing = rememberedDisplayId != null
+        }
+        if (DisplayTarget.monitorLost(DisplayHandoff.lastMonitor, monitor?.displayId)) {
+            message = "The monitor was disconnected."
+        }
+        DisplayHandoff.lastMonitor = monitor?.displayId
+        if (monitor == null) {
+            DisplayHandoff.movedTo = null
+            holdForMonitor = DisplayTarget.stillHold(holdForMonitor, mirroring = false, willMove = false)
+        } else if (allowMove) {
+            holdForMonitor = DisplayTarget.stillHold(holdForMonitor, mirroring = false, willMove = moveToMonitor(monitor.displayId))
+        }
+    }
+
+    private fun connectedMonitorId(): Int? = getSystemService(DisplayManager::class.java)?.displays
+        ?.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY && isMonitor(it) }?.displayId
+
+    /** The display this activity is on. Activity.getDisplay() is API 30; on Android 10 the window manager's display is the activity's own. */
+    @Suppress("DEPRECATION")
+    private fun currentDisplayId(): Int =
+        PlatformGuards.displayId(Build.VERSION.SDK_INT, if (Build.VERSION.SDK_INT >= 30) display?.displayId else null, windowManagerDisplayId())
+
+    @Suppress("DEPRECATION")
+    private fun windowManagerDisplayId(): Int = windowManager.defaultDisplay.displayId
+
+    /** A real monitor reports EDID product info. Cast and app-made virtual displays do not, so they never pull the desktop over. */
+    private fun isMonitor(target: Display): Boolean = Build.VERSION.SDK_INT >= 31 && target.deviceProductInfo != null
+
+    /**
+     * Moves the desktop from the phone to the monitor once per connection. See [DisplayTarget.handoff].
+     * Returns true while a move is under way or still waiting for this activity to start, false when it stays put.
+     */
+    private fun moveToMonitor(monitorId: Int): Boolean {
+        if (isFinishing) return true
+        val here = currentDisplayId()
+        val target = DisplayTarget.handoff(here, monitorId, screenMirroring, DisplayHandoff.movedTo) ?: return false
+        if (!AppVisibility.started) return true
+        DisplayHandoff.movedTo = target
+        val options = ActivityOptions.makeBasic().setLaunchDisplayId(target)
+        // Ask for the whole monitor so the desktop opens filling it. Android may still pick another size.
+        frameOf(target)?.let { options.setLaunchBounds(it) }
+        val relaunch = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        if (paletteOpen) relaunch.putExtra("session", "commands")
+        return try {
+            startActivity(relaunch, options.toBundle())
+            finishAndRemoveTask()
+            true
+        } catch (_: RuntimeException) {
+            // The monitor refused the window, so the desktop stays on the phone. The guard keeps this from retrying.
+            false
         }
     }
 

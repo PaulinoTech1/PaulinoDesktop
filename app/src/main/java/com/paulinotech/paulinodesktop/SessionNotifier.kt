@@ -33,11 +33,12 @@ internal object SessionActions {
             .setContentText("Session is on. Tap to return.")
             .setOngoing(true)
             .setContentIntent(open)
-            .addAction(0, "Commands", broadcast(context, 1, Intent(context, SessionActionReceiver::class.java).setAction(COMMANDS)))
+            // Actions open the desktop directly. Android 12+ blocks activity starts from a receiver tapped in a notification.
+            .addAction(0, "Commands", activityIntent(context, "commands", request = 11))
             .apply {
                 names.take(3).forEachIndexed { index, name ->
                     val label = name.ifBlank { "Ctrl+${index + 1}" }
-                    addAction(0, label, broadcast(context, 2 + index, Intent(context, SessionActionReceiver::class.java).setAction(WORKSPACE).putExtra(EXTRA_INDEX, index)))
+                    addAction(0, label, activityIntent(context, "workspace", request = 12 + index) { putExtra(EXTRA_INDEX, index) })
                 }
             }
             .build()
@@ -52,16 +53,14 @@ internal object SessionActions {
         NotificationManagerCompat.from(context).cancel(41)
     }
 
-    private fun activityIntent(context: Context, kind: String): PendingIntent {
+    private fun activityIntent(context: Context, kind: String, request: Int = 10, extras: Intent.() -> Unit = {}): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra("session", kind)
+            .apply(extras)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or immutable()
-        return PendingIntent.getActivity(context, 10, intent, flags)
+        return PendingIntent.getActivity(context, request, intent, flags)
     }
-
-    private fun broadcast(context: Context, request: Int, intent: Intent): PendingIntent =
-        PendingIntent.getBroadcast(context, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or immutable())
 
     private fun immutable(): Int = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
 }

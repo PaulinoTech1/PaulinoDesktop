@@ -11,6 +11,14 @@ internal object ShellMode {
         return keys.takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
 
+    /**
+     * The tip under the clock. On the monitor, apps open full screen over the desktop (Android decides that), so the tip
+     * says how to come back. Back and Esc send an app to the background, which shows the desktop underneath again.
+     */
+    fun desktopTip(onMonitor: Boolean): String =
+        if (onMonitor) "Apps open full screen on the monitor. Press Esc or Back in an app to return here. Ctrl+Space opens commands."
+        else "The taskbar holds pinned apps. Pin is on each icon in Apps. Ctrl+Space opens commands."
+
     fun taskbarRecent(pinned: List<String>, recent: List<String>): List<String> {
         val pins = pinned.toSet()
         return recent.filter { it !in pins }.distinct()

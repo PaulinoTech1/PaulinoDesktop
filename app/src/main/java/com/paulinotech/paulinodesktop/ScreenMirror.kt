@@ -17,5 +17,12 @@ internal object ScreenMirror {
     fun shortChrome(heightDp: Float, mirroring: Boolean): Boolean = mirroring && heightDp < SHORT_HEIGHT_DP
 
     fun statusLine(mirroring: Boolean): String? =
-        if (mirroring) "Screen mirroring: apps open full screen on the mirrored screen." else null
+        if (mirroring) "Screen mirroring: the desktop and apps stay on the phone, and the monitor shows the same screen." else null
+
+    /**
+     * Settings copy for the mirroring switch. Distinct from the monitor tip, which is for a real second display
+     * where apps open full screen on the monitor itself.
+     */
+    const val SETTINGS_BLURB =
+        "Use this when the monitor can only show the phone screen, not a second desktop. The desktop stays on the phone in landscape, and apps open on the phone, so they appear on the mirrored monitor too. It is off by default."
 }

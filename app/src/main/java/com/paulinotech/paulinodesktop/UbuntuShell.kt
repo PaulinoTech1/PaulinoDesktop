@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -143,7 +145,8 @@ fun UbuntuDesktop(
     clips: List<String>,
     notes: List<PostedNote>,
     onUseClip: (String) -> Unit,
-    onOpenNote: (String) -> Unit
+    onOpenNote: (String) -> Unit,
+    onMonitor: Boolean = false
 ) {
     val desktop = ShellMode.showDesktop(wide, overviewOpen, query)
     val overview = wide && !desktop
@@ -188,6 +191,7 @@ fun UbuntuDesktop(
                         onChooseFolder = onChooseFolder,
                         onOpenFile = onOpenFile,
                         onForgetFolder = onForgetFolder,
+                        tip = ShellMode.desktopTip(onMonitor),
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -246,8 +250,10 @@ private fun UbuntuTopBar(
     val day = remember { DateTimeFormatter.ofPattern("MMM d") }
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     val clock = if (wide) "${now.format(day)}  ${now.format(time)}" else now.format(time)
+    // The bar is at least this tall and grows with the text, so a tap target can never be cut off by the bar.
+    val barMin = if (short) 40.dp else if (compact) 44.dp else 48.dp
     Box(
-        modifier = Modifier.fillMaxWidth().height(if (short) 40.dp else if (compact) 44.dp else 48.dp).background(TopBar),
+        modifier = Modifier.fillMaxWidth().heightIn(min = barMin).background(TopBar),
         contentAlignment = Alignment.Center
     ) {
         if (wide) {
@@ -259,7 +265,9 @@ private fun UbuntuTopBar(
                     .align(Alignment.CenterStart)
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable(onClick = onActivities)
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .padding(horizontal = 18.dp)
+                    .heightIn(min = barMin)
+                    .wrapContentHeight(Alignment.CenterVertically)
                     .semantics { contentDescription = "Activities" }
             )
         } else {
@@ -282,7 +290,9 @@ private fun UbuntuTopBar(
                 modifier = Modifier
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable { menuOpen = true }
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp)
+                    .heightIn(min = barMin)
+                    .wrapContentHeight(Alignment.CenterVertically)
                     .semantics { contentDescription = "System menu" }
             )
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -461,6 +471,7 @@ private fun DesktopStage(
     onChooseFolder: () -> Unit,
     onOpenFile: (FolderEntry) -> Unit,
     onForgetFolder: () -> Unit,
+    tip: String,
     modifier: Modifier
 ) {
     val ink = argb(if (dark) 0xFFFFFF else 0x141210)
@@ -477,7 +488,7 @@ private fun DesktopStage(
             Text(now.format(date), color = muted, style = MaterialTheme.typography.headlineSmall)
         }
         Text(
-            "The taskbar holds pinned apps. Pin is on each icon in Apps. Ctrl+Space opens commands.",
+            tip,
             color = muted,
             style = MaterialTheme.typography.bodyLarge
         )

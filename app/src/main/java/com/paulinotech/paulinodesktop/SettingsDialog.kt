@@ -60,7 +60,7 @@ internal fun SettingsDialog(
                 if (sessionOn) Button(onClick = { onSessionChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Session notification on") }
                 else OutlinedButton(onClick = { onSessionChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on session notification") }
                 Text("Screen mirroring", style = MaterialTheme.typography.titleMedium)
-                Text("For phones whose monitor only mirrors the phone screen. The desktop is laid out in landscape for the monitor, and apps you open take over the whole screen, including the monitor. It is off by default.", style = MaterialTheme.typography.bodyMedium)
+                Text(ScreenMirror.SETTINGS_BLURB, style = MaterialTheme.typography.bodyMedium)
                 if (screenMirroring) Button(onClick = { onScreenMirroringChange(false) }, modifier = Modifier.fillMaxWidth()) { Text("Screen mirroring on") }
                 else OutlinedButton(onClick = { onScreenMirroringChange(true) }, modifier = Modifier.fillMaxWidth()) { Text("Turn on screen mirroring") }
                 Text("Files", style = MaterialTheme.typography.titleMedium)

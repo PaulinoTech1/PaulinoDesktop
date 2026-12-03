@@ -2,6 +2,7 @@ package com.paulinotech.paulinodesktop
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,7 +32,19 @@ class ScreenMirrorTest {
 
     @Test fun statusLineAppearsOnlyWhileMirroring() {
         assertNull(ScreenMirror.statusLine(false))
-        assertEquals("Screen mirroring: apps open full screen on the mirrored screen.", ScreenMirror.statusLine(true))
+        assertEquals("Screen mirroring: the desktop and apps stay on the phone, and the monitor shows the same screen.", ScreenMirror.statusLine(true))
+    }
+
+    @Test fun mirroringCopyIsNotTheSameAsTheExternalMonitorTip() {
+        val mirroring = ScreenMirror.statusLine(true)!!
+        val monitor = ShellMode.desktopTip(onMonitor = true)
+        assertFalse(mirroring.contains("whole screen"))
+        assertTrue(mirroring.contains("stay on the phone"))
+        assertTrue(monitor.contains("full screen on the monitor"))
+        assertNotEquals(mirroring, monitor)
+        assertTrue(ScreenMirror.SETTINGS_BLURB.contains("not a second desktop"))
+        assertTrue(ScreenMirror.SETTINGS_BLURB.contains("apps open on the phone"))
+        assertFalse(ScreenMirror.SETTINGS_BLURB.contains("take over the whole screen"))
     }
 
     @Test fun mirroringIgnoresExternalDisplays() {
