@@ -985,3 +985,70 @@ private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerIn
         }
     }
 }
+
+/**
+ * Ctrl+Tab app switcher. Drawn inside PD's own window (not a Dialog, not an overlay over other apps) so PD's
+ * existing key handling keeps receiving Tab and the Ctrl release. Lists only apps PD opened this session.
+ */
+@Composable
+fun SessionSwitcherPanel(
+    apps: List<LaunchableApp>,
+    selectedIndex: Int,
+    onSwitch: (LaunchableApp) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(argb(0x000000, 0.45f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(argb(0x2A2A2A, 0.96f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(SessionSwitcher.TITLE, color = Color.White, style = MaterialTheme.typography.titleMedium)
+            if (apps.isEmpty()) {
+                Text(SessionSwitcher.EMPTY, color = argb(0xCCCCCC), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    apps.forEachIndexed { index, app ->
+                        val selected = index == selectedIndex
+                        Column(
+                            modifier = Modifier
+                                .width(96.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) argb(0xFFFFFF, 0.14f) else Color.Transparent)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { onSwitch(app) }
+                                .padding(vertical = 10.dp, horizontal = 6.dp)
+                                .semantics { contentDescription = SessionSwitcher.tileDescription(app.label, selected) },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            AppIcon(app, 48.dp)
+                            Text(
+                                app.label,
+                                color = if (selected) AccentOnDark else Color.White,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                            Box(Modifier.padding(top = 4.dp).size(width = 20.dp, height = 3.dp).background(if (selected) Orange else Color.Transparent, RoundedCornerShape(2.dp)))
+                        }
+                    }
+                }
+                Text(SessionSwitcher.NOTE, color = argb(0xCCCCCC), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                Text(SessionSwitcher.KEY_HINT, color = argb(0x9A9A9A), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}

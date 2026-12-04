@@ -1,6 +1,7 @@
 package com.paulinotech.paulinodesktop
 
 import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.app.SearchManager
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.first
@@ -111,6 +112,11 @@ class MainActivity : ComponentActivity() {
     private var paletteOpen by mutableStateOf(false)
     private var paletteQuery by mutableStateOf("")
     private var paletteIndex by mutableStateOf(0)
+    private var switcherOpen by mutableStateOf(false)
+    private var switcherIndex by androidx.compose.runtime.mutableIntStateOf(0)
+    // True when Ctrl+Tab opened the switcher, so releasing Ctrl switches. Not set when opened from Commands.
+    private var switcherFromKeyboard = false
+    private var fullscreenNoteShown = false
     private val nano = NanoClient()
     private val mlKitGate = MlKitInitGate()
     private val mlKitLock = Mutex()
@@ -464,6 +470,15 @@ class MainActivity : ComponentActivity() {
                         wallpaper = wallpaper,
                         onMonitor = !screenMirroring && currentDisplayId() != Display.DEFAULT_DISPLAY
                     )
+                    if (switcherOpen) {
+                        val sessionApps = remember(apps, SessionApps.keys) { sessionApps() }
+                        SessionSwitcherPanel(
+                            apps = sessionApps,
+                            selectedIndex = switcherIndex,
+                            onSwitch = ::switchTo,
+                            onDismiss = ::closeSwitcher
+                        )
+                    }
                 }
                 LaunchedEffect(nanoEnabled, nano.phase is NanoPhase.Ready, recentKeys, workspaceProfiles, loading) {
                     if (!NanoSwitch.maySuggest(nanoEnabled, nano.phase is NanoPhase.Ready) || loading) return@LaunchedEffect
@@ -598,7 +613,12 @@ class MainActivity : ComponentActivity() {
                         Surface(modifier = Modifier.desktopPointer(), shape = MaterialTheme.shapes.medium, tonalElevation = 8.dp) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Text(app.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                TextButton(onClick = { menuApp = null; launch(app) }, modifier = Modifier.fillMaxWidth()) { Text("Launch") }
+                                if (WindowedLaunch.wantsWindow(fullscreen = false, targetExternal = targetIsExternal(), mirroring = screenMirroring)) {
+                                    TextButton(onClick = { menuApp = null; launch(app) }, modifier = Modifier.fillMaxWidth()) { Text(WindowedLaunch.OPEN_WINDOW) }
+                                    TextButton(onClick = { menuApp = null; launch(app, fullscreen = true) }, modifier = Modifier.fillMaxWidth()) { Text(WindowedLaunch.OPEN_FULLSCREEN) }
+                                } else {
+                                    TextButton(onClick = { menuApp = null; launch(app) }, modifier = Modifier.fillMaxWidth()) { Text("Launch") }
+                                }
                                 TextButton(onClick = { menuApp = null; openAppInfo(app) }, modifier = Modifier.fillMaxWidth()) { Text("App info") }
                                 TextButton(onClick = { menuApp = null; toggleFavorite(app) }, modifier = Modifier.fillMaxWidth()) {
                                     Text(if (favorite) "Unpin from taskbar" else "Pin to taskbar")
@@ -630,7 +650,13 @@ class MainActivity : ComponentActivity() {
     // required super call so Compose dialogs and the default key path still receive events.
     @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (switcherOpen && handleSwitcherKey(event)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // Ctrl+Tab only reaches PD while PD's window is focused; this is not a global shortcut. Alt+Tab is left to Android.
+            if (event.keyCode == KeyEvent.KEYCODE_TAB && event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+                openSwitcher(backward = event.isShiftPressed, fromKeyboard = true)
+                return true
+            }
             if (event.keyCode == KeyEvent.KEYCODE_WINDOW && event.repeatCount == 0 && !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed) {
                 when {
                     paletteOpen -> paletteOpen = false
@@ -707,7 +733,7 @@ class MainActivity : ComponentActivity() {
                     overviewOpen = true
                     return true
                 } else if (visible.isNotEmpty()) {
-                    launchSelection()
+                    launchSelection(fullscreen = event.isShiftPressed)
                     return true
                 }
                 KeyEvent.KEYCODE_ESCAPE -> when {
@@ -756,6 +782,7 @@ class MainActivity : ComponentActivity() {
         PostedNotes.refreshIfStale()
         getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, mainHandler)
         scanDisplays()
+        applyMonitorKeepScreenOn()
         getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
         clips = clipBuffer.add(clipboardText())
         launcherApps.registerCallback(changes, mainHandler)
@@ -764,6 +791,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         AppVisibility.started = false
+        applyMonitorKeepScreenOn()
+        closeSwitcher()
         getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
         mainHandler.removeCallbacks(deferredScan)
         getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
@@ -773,6 +802,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyMonitorKeepScreenOn()
         if (NanoSwitch.mayPrepareOnResume(nanoEnabled, nano.phase is NanoPhase.Ready)) prepareNano(restart = false)
         consumeSessionIntent(intent)
         syncSessionNotification()
@@ -937,11 +967,16 @@ class MainActivity : ComponentActivity() {
         return PlatformGuards.profileLabel(Build.VERSION.SDK_INT, type, user == Process.myUserHandle())
     }
 
-    private fun launch(app: LaunchableApp) {
+    private fun launch(app: LaunchableApp, fullscreen: Boolean = false) {
         scope.launch {
-            val bounds = if (targetIsExternal()) centeredBounds() else null
+            val bounds = if (WindowedLaunch.wantsWindow(fullscreen, targetIsExternal(), screenMirroring)) centeredBounds() else null
             when (val outcome = openApp(app, bounds)) {
-                is OpenResult.Here, OpenResult.BoundsRejected -> message = null
+                is OpenResult.Here -> message =
+                    if (WindowedLaunch.showFullscreenNote(bounds != null, isInMultiWindowMode, fullscreenNoteShown)) {
+                        fullscreenNoteShown = true
+                        WindowedLaunch.fullscreenNote(app.label)
+                    } else null
+                is OpenResult.BoundsRejected -> message = null
                 is OpenResult.OtherDisplay -> message = "Opened ${app.label} on the phone."
                 is OpenResult.Failed -> message = "Could not open ${app.label}: ${outcome.detail}"
             }
@@ -958,8 +993,21 @@ class MainActivity : ComponentActivity() {
             if (includeBounds && bounds != null) built.setLaunchBounds(bounds)
             return built.toBundle()
         }
-        suspend fun start(bundle: android.os.Bundle?): RuntimeException? = try {
-            launcherApps.startMainActivity(app.component, app.user, null, bundle)
+        suspend fun start(bundle: android.os.Bundle?, withBounds: Boolean = false): RuntimeException? = try {
+            if (WindowedLaunch.viaDesktopActivity(withBounds, app.user == Process.myUserHandle())) {
+                // Same intent and flags LauncherApps builds, but started from PD's activity so PD is the source task.
+                startActivity(
+                    Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(app.component)
+                        .setPackage(app.component.packageName)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+                    bundle
+                )
+            } else {
+                launcherApps.startMainActivity(app.component, app.user, null, bundle)
+            }
+            SessionApps.record(app.key)
             recentRepository.remember(app.key)
             null
         } catch (error: RuntimeException) {
@@ -967,7 +1015,7 @@ class MainActivity : ComponentActivity() {
         }
         var last: RuntimeException? = null
         if (bounds != null) {
-            last = start(options(includeDisplay = onExternal, includeBounds = true))
+            last = start(options(includeDisplay = onExternal, includeBounds = true), withBounds = true)
             if (last == null) return OpenResult.Here
         }
         if (onExternal) {
@@ -1028,6 +1076,7 @@ class MainActivity : ComponentActivity() {
 
     private fun scanDisplays(allowMove: Boolean = true) {
         val manager = getSystemService(DisplayManager::class.java) ?: return
+        try {
         val displays = manager.displays.toList()
         connectedDisplays = displays.map { it.displayId }.toSet()
         if (screenMirroring) {
@@ -1072,6 +1121,20 @@ class MainActivity : ComponentActivity() {
             val launcherMove = DisplayHandoff.launcherAsked && currentDisplayId() == Display.DEFAULT_DISPLAY
             holdForMonitor = DisplayTarget.stillHold(holdForMonitor || launcherMove, mirroring = false, willMove = moveToMonitor(monitor.displayId))
         }
+        } finally {
+            applyMonitorKeepScreenOn()
+        }
+    }
+
+    /** Keeps the monitor awake only while this activity is started on that display and the phone is unlocked. Never holds the phone screen, and never bypasses the keyguard. */
+    private fun applyMonitorKeepScreenOn() {
+        val keep = DisplayTarget.keepScreenOn(
+            currentDisplayId(),
+            AppVisibility.started,
+            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        )
+        if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun connectedMonitorId(): Int? = getSystemService(DisplayManager::class.java)?.displays
@@ -1350,6 +1413,75 @@ class MainActivity : ComponentActivity() {
         return AppSearch.filter(ordered, query, { it.label }, { it.component.packageName }, { it.key in pinned })
     }
 
+    /** Apps PD opened this session that are still launchable, most recent first. Read on demand; nothing polls. */
+    private fun sessionApps(): List<LaunchableApp> {
+        val byKey = apps.associateBy { it.key }
+        return SessionSwitcher.available(SessionApps.keys, byKey.keys).mapNotNull(byKey::get)
+    }
+
+    private fun openSwitcher(backward: Boolean, fromKeyboard: Boolean) {
+        val size = sessionApps().size
+        paletteOpen = false
+        menuApp = null
+        // With nothing to switch to, the panel stays up with its empty text until Esc or a click, so Ctrl+Tab
+        // visibly does something instead of only changing the status line.
+        switcherFromKeyboard = fromKeyboard && size > 0
+        switcherIndex = SessionSwitcher.firstIndex(size, backward)
+        switcherOpen = true
+    }
+
+    private fun closeSwitcher() {
+        switcherOpen = false
+        switcherFromKeyboard = false
+    }
+
+    private fun commitSwitcher() {
+        val app = sessionApps().getOrNull(switcherIndex)
+        closeSwitcher()
+        app?.let(::switchTo)
+    }
+
+    /** Keys while the switcher is open. Everything is consumed so typing does not search behind it. */
+    private fun handleSwitcherKey(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP) {
+            val ctrl = event.keyCode == KeyEvent.KEYCODE_CTRL_LEFT || event.keyCode == KeyEvent.KEYCODE_CTRL_RIGHT
+            if (ctrl && switcherFromKeyboard) {
+                commitSwitcher()
+                return true
+            }
+            return false
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val size = sessionApps().size
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_TAB -> switcherIndex = SessionSwitcher.step(switcherIndex, size, backward = event.isShiftPressed)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> switcherIndex = SessionSwitcher.step(switcherIndex, size, backward = false)
+            KeyEvent.KEYCODE_DPAD_LEFT -> switcherIndex = SessionSwitcher.step(switcherIndex, size, backward = true)
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE -> commitSwitcher()
+            KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_WINDOW -> closeSwitcher()
+        }
+        return true
+    }
+
+    /**
+     * Brings an app PD already opened back to the front. LauncherApps.startMainActivity adds NEW_TASK and
+     * RESET_TASK_IF_NEEDED (as a launcher tap does), so Android resumes the existing task or starts it again if it
+     * was closed. Same display target as a launch; no bounds, so an existing window keeps its size. PD stays put.
+     */
+    private fun switchTo(app: LaunchableApp) {
+        closeSwitcher()
+        scope.launch {
+            when (val outcome = openApp(app)) {
+                is OpenResult.Here, OpenResult.BoundsRejected -> message = null
+                is OpenResult.OtherDisplay -> message = "Opened ${app.label} on the phone."
+                is OpenResult.Failed -> {
+                    SessionApps.forget(app.key)
+                    message = "Could not switch to ${app.label}: ${outcome.detail}"
+                }
+            }
+        }
+    }
+
     private fun toggleOverview() {
         if (!wideLayout) return
         if (overviewOpen || query.isNotEmpty()) {
@@ -1361,9 +1493,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun launchSelection() {
+    private fun launchSelection(fullscreen: Boolean = false) {
         val visible = visibleApps()
-        if (visible.isNotEmpty()) launch(visible[selectedIndex.coerceIn(0, visible.lastIndex)])
+        if (visible.isNotEmpty()) launch(visible[selectedIndex.coerceIn(0, visible.lastIndex)], fullscreen)
     }
 
     private fun assignShortcut(slot: Int, workspaceId: String) {
@@ -1512,6 +1644,7 @@ class MainActivity : ComponentActivity() {
                 overviewOpen = true
             },
             PaletteResult("workspaces", "Open workspaces", "Command") { workspaceOpen = true },
+            PaletteResult("switch", SessionSwitcher.TITLE, "Ctrl+Tab") { openSwitcher(backward = false, fromKeyboard = false) },
             PaletteResult("settings", "Open settings", "Command") { settingsOpen = true }
         )
         val typedCommands = listOf(
@@ -1708,6 +1841,7 @@ class MainActivity : ComponentActivity() {
                 append("Started $started of ${profile.appKeys.size}.")
                 if (onPhone.isNotEmpty()) append(" Opened on the phone: ${onPhone.joinToString()}.")
                 if (rejected.isNotEmpty()) append(" Android did not accept the requested window size for ${rejected.joinToString()}.")
+                if (tiles.isNotEmpty() && started > 0 && !isInMultiWindowMode) append(" ${WindowedLaunch.WORKSPACE_NOTE}")
                 if (failed.isNotEmpty()) append(" Could not open: ${failed.joinToString()}.")
             }
         }

@@ -143,4 +143,11 @@ class DisplayHandoffTest {
         assertNull(DisplayTarget.handoff(activityDisplayId = 0, monitor = 8, mirroring = true, movedTo = afterUnplug))
         assertFalse(DisplayTarget.stillHold(holding = true, mirroring = true, willMove = true))
     }
+
+    @Test fun keepScreenOnOnlyOnAStartedUnlockedMonitor() {
+        assertTrue(DisplayTarget.keepScreenOn(activityDisplayId = 8, started = true, keyguardLocked = false))
+        assertFalse(DisplayTarget.keepScreenOn(activityDisplayId = 0, started = true, keyguardLocked = false))
+        assertFalse(DisplayTarget.keepScreenOn(activityDisplayId = 8, started = false, keyguardLocked = false))
+        assertFalse(DisplayTarget.keepScreenOn(activityDisplayId = 8, started = true, keyguardLocked = true))
+    }
 }

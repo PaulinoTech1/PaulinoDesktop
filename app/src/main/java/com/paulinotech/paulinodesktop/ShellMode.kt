@@ -50,8 +50,10 @@ internal object ShellMode {
         "Ctrl+Space" to "Commands",
         "Ctrl+Shift+W" to "Workspaces",
         "Ctrl+1, Ctrl+2, or Ctrl+3" to "Open the assigned workspace",
+        "Ctrl+Tab" to "Switch to an app opened this session. Hold Ctrl, press Tab to move, release to switch",
         "Esc" to "Close Commands, a menu, or Apps, or clear search",
         "Shift+F10" to "App menu for the selected application",
+        "Shift+Enter" to "Open the selected application full screen",
         "Arrow keys or Enter" to "Open Apps from the desktop, or move the selection in Apps"
     )
 }

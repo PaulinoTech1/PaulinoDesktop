@@ -56,6 +56,13 @@ internal object DisplayTarget {
      */
     fun stillHold(holding: Boolean, mirroring: Boolean, willMove: Boolean): Boolean =
         holding && !mirroring && willMove
+
+    /**
+     * The monitor window may ask the system to keep that display awake only while the desktop is started on a
+     * non-default display and the keyguard is not locked. This is never true on the phone (display 0).
+     */
+    fun keepScreenOn(activityDisplayId: Int, started: Boolean, keyguardLocked: Boolean): Boolean =
+        started && activityDisplayId != 0 && !keyguardLocked
 }
 
 /** Process-wide, so it survives the activity being recreated or relaunched on the monitor. Cleared when no monitor is connected. */
