@@ -15,7 +15,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -155,22 +158,46 @@ fun UbuntuDesktop(
     onDismissNote: (String) -> Unit,
     filesTruncated: Boolean = false,
     wallpaper: DesktopWallpaper = DesktopWallpaper.AUBERGINE,
-    onMonitor: Boolean = false
+    onMonitor: Boolean = false,
+    screenMirroring: Boolean = false,
+    onToggleTheme: () -> Unit = {},
+    onToggleMirroring: () -> Unit = {},
+    onOpenFilesBrowser: () -> Unit = {},
+    onOpenNotes: () -> Unit = {},
+    activeNote: ScratchNote = ScratchpadPolicy.defaultNote,
+    webShortcuts: List<WebShortcut> = emptyList(),
+    onOpenWebShortcut: (WebShortcut) -> Unit = {},
+    onManageWebShortcuts: () -> Unit = {},
+    onOpenClipboard: () -> Unit = {},
+    pinnedSnippetsCount: Int = 0,
+    setupStatus: LaptopSetupStatus? = null,
+    showSetupCard: Boolean = false,
+    onOpenSetupGuide: () -> Unit = {}
 ) {
     val desktop = ShellMode.showDesktop(wide, overviewOpen, query)
     val overview = wide && !desktop
     Box(Modifier.fillMaxSize().ubuntuWallpaper(dark, wallpaper).desktopPointer()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             UbuntuTopBar(
+                dark = dark,
                 wide = wide,
                 compact = compact,
                 short = short,
                 overview = overview,
+                onMonitor = onMonitor,
+                screenMirroring = screenMirroring,
                 onActivities = onToggleOverview,
                 onSettings = onSettings,
                 onWorkspaces = onEditWorkspaces,
                 onRefresh = onRefresh,
                 onCommands = onCommands,
+                onOpenFilesBrowser = onOpenFilesBrowser,
+                onOpenNotes = onOpenNotes,
+                onManageWebShortcuts = onManageWebShortcuts,
+                onOpenClipboard = onOpenClipboard,
+                onOpenSetupGuide = onOpenSetupGuide,
+                onToggleTheme = onToggleTheme,
+                onToggleMirroring = onToggleMirroring,
                 onWifi = onWifi,
                 onDisplaySettings = onDisplaySettings,
                 onSound = onSound,
@@ -206,8 +233,20 @@ fun UbuntuDesktop(
                         onChooseFolder = onChooseFolder,
                         onOpenFile = onOpenFile,
                         onOpenFolder = onOpenFolder,
+                        onOpenFilesBrowser = onOpenFilesBrowser,
                         onForgetFolder = onForgetFolder,
                         filesTruncated = filesTruncated,
+                        activeNote = activeNote,
+                        onOpenNotes = onOpenNotes,
+                        webShortcuts = webShortcuts,
+                        onOpenWebShortcut = onOpenWebShortcut,
+                        onManageWebShortcuts = onManageWebShortcuts,
+                        onOpenClipboard = onOpenClipboard,
+                        pinnedSnippetsCount = pinnedSnippetsCount,
+                        recentClipsCount = clips.size,
+                        setupStatus = setupStatus,
+                        showSetupCard = showSetupCard,
+                        onOpenSetupGuide = onOpenSetupGuide,
                         tip = ShellMode.desktopTip(onMonitor),
                         modifier = Modifier.fillMaxSize()
                     )
@@ -240,7 +279,10 @@ fun UbuntuDesktop(
                 onLaunch = onLaunch,
                 onMenu = onMenu,
                 onMove = onMoveFavorite,
-                onToggleOverview = onToggleOverview
+                onToggleOverview = onToggleOverview,
+                onOpenFilesBrowser = onOpenFilesBrowser,
+                onOpenNotes = onOpenNotes,
+                onCommands = onCommands
             )
         }
     }
@@ -248,15 +290,25 @@ fun UbuntuDesktop(
 
 @Composable
 private fun UbuntuTopBar(
+    dark: Boolean,
     wide: Boolean,
     compact: Boolean,
     short: Boolean,
     overview: Boolean,
+    onMonitor: Boolean,
+    screenMirroring: Boolean,
     onActivities: () -> Unit,
     onSettings: () -> Unit,
     onWorkspaces: () -> Unit,
     onRefresh: () -> Unit,
     onCommands: () -> Unit,
+    onOpenFilesBrowser: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onManageWebShortcuts: () -> Unit,
+    onOpenClipboard: () -> Unit,
+    onOpenSetupGuide: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onToggleMirroring: () -> Unit,
     onWifi: () -> Unit,
     onDisplaySettings: () -> Unit,
     onSound: () -> Unit,
@@ -274,26 +326,58 @@ private fun UbuntuTopBar(
     val day = remember { DateTimeFormatter.ofPattern("MMM d") }
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     val clock = if (wide) "${now.format(day)}  ${now.format(time)}" else now.format(time)
-    // The bar is at least this tall and grows with the text, so a tap target can never be cut off by the bar.
     val barMin = if (short) 40.dp else if (compact) 44.dp else 48.dp
+    val displayModeLabel = when {
+        screenMirroring -> "Mirroring"
+        onMonitor -> "External monitor"
+        else -> "Phone screen"
+    }
     Box(
         modifier = Modifier.fillMaxWidth().heightIn(min = barMin).background(TopBar),
         contentAlignment = Alignment.Center
     ) {
         if (wide) {
-            Text(
-                "Activities",
-                color = if (overview) AccentOnDark else Color.White,
-                fontWeight = if (overview) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(onClick = onActivities)
-                    .padding(horizontal = 18.dp)
-                    .heightIn(min = barMin)
-                    .wrapContentHeight(Alignment.CenterVertically)
-                    .semantics { contentDescription = "Activities" }
-            )
+            Row(
+                modifier = Modifier.align(Alignment.CenterStart),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Activities",
+                    color = if (overview) AccentOnDark else Color.White,
+                    fontWeight = if (overview) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onActivities)
+                        .padding(horizontal = 16.dp)
+                        .heightIn(min = barMin)
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .semantics { contentDescription = "Activities" }
+                )
+                Text(
+                    "Files",
+                    color = Color.White.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onOpenFilesBrowser)
+                        .padding(horizontal = 12.dp)
+                        .heightIn(min = barMin)
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .semantics { contentDescription = "Open Files browser" }
+                )
+                Text(
+                    "Notes",
+                    color = Color.White.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onOpenNotes)
+                        .padding(horizontal = 12.dp)
+                        .heightIn(min = barMin)
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .semantics { contentDescription = "Open Notes scratchpad" }
+                )
+            }
         } else {
             Text(
                 if (compact) "Paulino" else "Paulino Desktop",
@@ -306,8 +390,10 @@ private fun UbuntuTopBar(
         }
         Text(clock, color = Color.White, maxLines = 1, softWrap = false)
         Box(Modifier.align(Alignment.CenterEnd)) {
+            val badgeCount = notes.size
+            val statusText = statusLabel(status, detailed = wide) + if (badgeCount > 0) "  ·  $badgeCount" else ""
             Text(
-                statusLabel(status, detailed = wide),
+                statusText,
                 color = Color.White,
                 maxLines = 1,
                 softWrap = false,
@@ -317,51 +403,156 @@ private fun UbuntuTopBar(
                     .padding(horizontal = 16.dp)
                     .heightIn(min = barMin)
                     .wrapContentHeight(Alignment.CenterVertically)
-                    .semantics { contentDescription = "System menu" }
+                    .semantics { contentDescription = "Control center" }
             )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.desktopPointer()) {
-                DropdownMenuItem(text = { Text("Commands") }, onClick = { menuOpen = false; onCommands() })
-                DropdownMenuItem(text = { Text("Workspaces") }, onClick = { menuOpen = false; onWorkspaces() })
-                DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; onSettings() })
-                DropdownMenuItem(text = { Text("Wi-Fi") }, onClick = { menuOpen = false; onWifi() })
-                DropdownMenuItem(text = { Text("Bluetooth") }, onClick = { menuOpen = false; onBluetooth() })
-                DropdownMenuItem(text = { Text("Display") }, onClick = { menuOpen = false; onDisplaySettings() })
-                DropdownMenuItem(text = { Text("Sound") }, onClick = { menuOpen = false; onSound() })
-                DropdownMenuItem(text = { Text("Refresh applications") }, onClick = { menuOpen = false; onRefresh() })
-                if (clips.isNotEmpty()) {
-                    DropdownMenuItem(text = { Text("Clipboard") }, onClick = {}, enabled = false)
-                    clips.forEach { clip ->
-                        DropdownMenuItem(
-                            text = { Text(clip, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            onClick = { menuOpen = false; onUseClip(clip) }
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                modifier = Modifier.widthIn(min = 296.dp, max = 340.dp).desktopPointer()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            statusLabel(status, detailed = true),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            displayModeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DropdownMenuItem(text = { Text("Clear clipboard") }, onClick = { menuOpen = false; onClearClips() })
-                }
-                if (notes.isNotEmpty()) {
-                    DropdownMenuItem(text = { Text("Notifications") }, onClick = {}, enabled = false)
-                    notes.forEach { note ->
-                        DropdownMenuItem(
-                            text = { Text("${note.app}: ${note.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            onClick = { menuOpen = false; onOpenNote(note.key) },
-                            trailingIcon = if (note.clearable && PostedNotes.canDismiss) {
-                                {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ControlTile("Wi-Fi", false, Modifier.weight(1f)) { menuOpen = false; onWifi() }
+                        ControlTile("Bluetooth", false, Modifier.weight(1f)) { menuOpen = false; onBluetooth() }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ControlTile("Display", false, Modifier.weight(1f)) { menuOpen = false; onDisplaySettings() }
+                        ControlTile("Sound", false, Modifier.weight(1f)) { menuOpen = false; onSound() }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ControlTile(if (dark) "Dark theme" else "Light theme", dark, Modifier.weight(1f)) {
+                            menuOpen = false
+                            onToggleTheme()
+                        }
+                        ControlTile("Mirroring", screenMirroring, Modifier.weight(1f)) {
+                            menuOpen = false
+                            onToggleMirroring()
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ControlTile("Files", false, Modifier.weight(1f)) { menuOpen = false; onOpenFilesBrowser() }
+                        ControlTile("Notes", false, Modifier.weight(1f)) { menuOpen = false; onOpenNotes() }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ControlTile("Web apps", false, Modifier.weight(1f)) { menuOpen = false; onManageWebShortcuts() }
+                        ControlTile("Workspaces", false, Modifier.weight(1f)) { menuOpen = false; onWorkspaces() }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ControlTile("Commands", false, Modifier.weight(1f)) { menuOpen = false; onCommands() }
+                        ControlTile("Clipboard", false, Modifier.weight(1f)) { menuOpen = false; onOpenClipboard() }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ControlTile("Setup guide", false, Modifier.weight(1f)) { menuOpen = false; onOpenSetupGuide() }
+                        ControlTile("Settings", false, Modifier.weight(1f)) { menuOpen = false; onSettings() }
+                    }
+                    Text(
+                        "Refresh applications",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = readableAccent(),
+                        modifier = Modifier
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { menuOpen = false; onRefresh() }
+                            .padding(vertical = 2.dp)
+                    )
+                    if (clips.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Clipboard", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Clear",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = readableAccent(),
+                                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { menuOpen = false; onClearClips() }
+                            )
+                        }
+                        clips.forEach { clip ->
+                            Text(
+                                clip,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { menuOpen = false; onUseClip(clip) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    if (notes.isNotEmpty()) {
+                        Text("Notifications", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        notes.forEach { note ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { menuOpen = false; onOpenNote(note.key) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "${note.app}: ${note.title}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (note.clearable && PostedNotes.canDismiss) {
                                     Text(
                                         "Dismiss",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = readableAccent(),
                                         modifier = Modifier
                                             .pointerHoverIcon(PointerIcon.Hand)
                                             .clickable { onDismissNote(note.key) }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
                                             .semantics { contentDescription = "Dismiss ${note.app} notification" }
                                     )
                                 }
-                            } else null
-                        )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ControlTile(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        modifier = modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+        )
     }
 }
 
@@ -375,7 +566,10 @@ private fun Taskbar(
     onLaunch: (LaunchableApp) -> Unit,
     onMenu: (LaunchableApp) -> Unit,
     onMove: (LaunchableApp, Int) -> Unit,
-    onToggleOverview: () -> Unit
+    onToggleOverview: () -> Unit,
+    onOpenFilesBrowser: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onCommands: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = if (short) 4.dp else 8.dp),
@@ -415,8 +609,31 @@ private fun Taskbar(
                     }
                 }
             }
+            if (!compact) {
+                TaskbarDivider()
+                TaskbarUtilityButton("Files", "Open Files (Ctrl+E)", short, onOpenFilesBrowser)
+                TaskbarUtilityButton("Notes", "Open Notes (Ctrl+N)", short, onOpenNotes)
+                TaskbarUtilityButton("Search", "Open Command Palette (Ctrl+Space)", short, onCommands)
+            }
         }
     }
+}
+
+@Composable
+private fun TaskbarUtilityButton(label: String, description: String, short: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Color.White.copy(alpha = 0.92f),
+        style = if (short) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = if (short) 6.dp else 10.dp)
+            .semantics { contentDescription = description }
+    )
 }
 
 @Composable
@@ -517,8 +734,20 @@ private fun DesktopStage(
     onChooseFolder: () -> Unit,
     onOpenFile: (FolderEntry) -> Unit,
     onOpenFolder: () -> Unit,
+    onOpenFilesBrowser: () -> Unit,
     onForgetFolder: () -> Unit,
     filesTruncated: Boolean,
+    activeNote: ScratchNote,
+    onOpenNotes: () -> Unit,
+    webShortcuts: List<WebShortcut>,
+    onOpenWebShortcut: (WebShortcut) -> Unit,
+    onManageWebShortcuts: () -> Unit,
+    onOpenClipboard: () -> Unit,
+    pinnedSnippetsCount: Int,
+    recentClipsCount: Int,
+    setupStatus: LaptopSetupStatus?,
+    showSetupCard: Boolean,
+    onOpenSetupGuide: () -> Unit,
     tip: String,
     modifier: Modifier
 ) {
@@ -527,109 +756,323 @@ private fun DesktopStage(
     val now = rememberNow()
     val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     val date = remember { DateTimeFormatter.ofPattern("EEEE, MMMM d") }
-    Column(
-        modifier = modifier.desktopScrim(dark).verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 36.dp, top = if (short) 16.dp else 36.dp, bottom = if (short) 12.dp else 28.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(now.format(time), color = ink, fontSize = 64.sp, fontWeight = FontWeight.Medium, lineHeight = 68.sp)
-            Text(now.format(date), color = muted, style = MaterialTheme.typography.headlineSmall)
-        }
-        Text(
-            tip,
-            color = muted,
-            style = MaterialTheme.typography.bodyLarge
-        )
-        nanoStatus?.let {
-            Text(
-                "$it  Try again",
-                color = ink,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onTryNano)
-            )
-        }
-        suggestion?.let { profile ->
-            Surface(
-                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenSuggestion),
-                shape = RoundedCornerShape(16.dp),
-                tonalElevation = 8.dp
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Gemini Nano suggests ${profile.name}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Open", color = readableAccent(), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
-                }
+
+    @Composable
+    fun PrimaryColumn(colModifier: Modifier) {
+        Column(colModifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(now.format(time), color = ink, fontSize = if (short) 44.sp else 52.sp, fontWeight = FontWeight.Medium, lineHeight = if (short) 48.sp else 56.sp)
+                Text(now.format(date), color = muted, style = MaterialTheme.typography.titleLarge)
             }
-        }
-        if (dockEmpty) {
-            Text(ShellMode.emptyDockTip(), color = muted, style = MaterialTheme.typography.bodyMedium)
-        }
-        if (loading) Text("Loading applications…", color = ink, style = MaterialTheme.typography.bodyLarge)
-        StatusLine(message, ink)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Workspaces", color = ink, style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Edit",
-                color = ink,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onEditWorkspaces).padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(workspaces, key = { it.id }) { profile ->
-                WorkspaceCard(profile, ShellMode.shortcutLabel(profile.id, shortcutSlots, workspaces), onClick = { if (profile.appKeys.isEmpty()) onEditWorkspaces() else onOpenWorkspace(profile) })
-            }
-        }
-        Text("Files", color = ink, style = MaterialTheme.typography.titleLarge)
-        if (folderName == null) {
-            Text(
-                "Choose a folder",
-                color = ink,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onChooseFolder)
-            )
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(folderName, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text("Open", color = ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenFolder))
-                Text("Forget", color = ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onForgetFolder))
-            }
-            if (files.isEmpty() && !filesTruncated) Text("This folder is empty.", color = muted)
-            val visibleFiles = files.take(ShellMode.FOLDER_VISIBLE)
-            visibleFiles.forEach { entry ->
+            Text(tip, color = muted, style = MaterialTheme.typography.bodyMedium)
+            nanoStatus?.let {
                 Text(
-                    if (entry.folder) "${entry.name}/" else entry.name,
+                    "$it  Try again",
                     color = ink,
-                    fontWeight = if (entry.folder) FontWeight.SemiBold else null,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable { onOpenFile(entry) }
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onTryNano)
                 )
             }
-            ShellMode.folderOverflow(visibleFiles.size, files.size, filesTruncated)?.let { overflow ->
-                Text(overflow, color = muted, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        Text("Recent", color = ink, style = MaterialTheme.typography.titleLarge)
-        if (recentApps.isEmpty()) {
-            Text("Applications you open show up here.", color = muted, style = MaterialTheme.typography.bodyMedium)
-        } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(recentApps, key = { it.key }) { app ->
-                    Column(
-                        modifier = Modifier
-                            .width(96.dp)
-                            .onSecondaryClick { onMenu(app) }
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable { onLaunch(app) }
-                            .padding(6.dp)
-                            .semantics { contentDescription = "Launch ${app.label}" },
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        AppIcon(app, 48.dp)
-                        Text(app.label, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            suggestion?.let { profile ->
+                Surface(
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenSuggestion),
+                    shape = RoundedCornerShape(16.dp),
+                    tonalElevation = 8.dp
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Gemini Nano suggests ${profile.name}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Open", color = readableAccent(), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
+            if (dockEmpty) {
+                Text(ShellMode.emptyDockTip(), color = muted, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (loading) Text("Loading applications…", color = ink, style = MaterialTheme.typography.bodyLarge)
+            StatusLine(message, ink)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Workspaces", color = ink, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Edit",
+                    color = ink,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onEditWorkspaces).padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(workspaces, key = { it.id }) { profile ->
+                    WorkspaceCard(profile, ShellMode.shortcutLabel(profile.id, shortcutSlots, workspaces), onClick = { if (profile.appKeys.isEmpty()) onEditWorkspaces() else onOpenWorkspace(profile) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Web apps", color = ink, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (webShortcuts.isEmpty()) "Add" else "Manage",
+                    color = ink,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onManageWebShortcuts).padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+            if (webShortcuts.isEmpty()) {
+                Text(
+                    "Pin Docs, Mail, or study sites here — zero storage needed.",
+                    color = muted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onManageWebShortcuts)
+                )
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    webShortcuts.forEach { shortcut ->
+                        WebShortcutChip(dark, shortcut, onClick = { onOpenWebShortcut(shortcut) })
+                    }
+                }
+            }
+            Text("Recent", color = ink, style = MaterialTheme.typography.titleLarge)
+            if (recentApps.isEmpty()) {
+                Text("Applications you open show up here.", color = muted, style = MaterialTheme.typography.bodyMedium)
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(recentApps, key = { it.key }) { app ->
+                        Column(
+                            modifier = Modifier
+                                .width(96.dp)
+                                .onSecondaryClick { onMenu(app) }
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { onLaunch(app) }
+                                .padding(6.dp)
+                                .semantics { contentDescription = "Launch ${app.label}" },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            AppIcon(app, 48.dp)
+                            Text(app.label, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun SidePanelColumn(colModifier: Modifier) {
+        val cardColor = if (dark) argb(0x1B1218, 0.88f) else Color.White.copy(alpha = 0.92f)
+        val cardInk = if (dark) Color.White else argb(0x141210)
+        val cardMuted = if (dark) argb(0xD2C6CB) else argb(0x5E5653)
+        Column(colModifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Surface(shape = RoundedCornerShape(16.dp), color = cardColor, shadowElevation = 6.dp) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Files", color = cardInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (folderName != null) {
+                                Text(
+                                    "Browse",
+                                    color = readableAccent(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenFilesBrowser)
+                                )
+                                Text(
+                                    "Open",
+                                    color = cardInk,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenFolder)
+                                )
+                                Text(
+                                    "Forget",
+                                    color = cardMuted,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onForgetFolder)
+                                )
+                            } else {
+                                Text(
+                                    "Choose folder",
+                                    color = readableAccent(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onChooseFolder)
+                                )
+                            }
+                        }
+                    }
+                    if (folderName == null) {
+                        Text(
+                            "Connect Documents or Downloads to browse subfolders, open PDFs, and save notes.",
+                            color = cardMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onChooseFolder)
+                        )
+                    } else {
+                        Text(folderName, color = cardMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (files.isEmpty() && !filesTruncated) Text("This folder is empty.", color = cardMuted, style = MaterialTheme.typography.bodySmall)
+                        val visibleFiles = files.take(ShellMode.FOLDER_VISIBLE)
+                        visibleFiles.forEach { entry ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { onOpenFile(entry) }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (entry.folder) "${entry.name}/" else entry.name,
+                                    color = cardInk,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (entry.folder) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FileFormatting.size(entry.sizeBytes)?.takeIf { !entry.folder }?.let { sz ->
+                                    Text(sz, color = cardMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 8.dp))
+                                }
+                            }
+                        }
+                        ShellMode.folderOverflow(visibleFiles.size, files.size, filesTruncated)?.let { overflow ->
+                            Text(
+                                overflow,
+                                color = cardMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenFilesBrowser)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenNotes),
+                shape = RoundedCornerShape(16.dp),
+                color = cardColor,
+                shadowElevation = 6.dp
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Notes", color = cardInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Ctrl+N", color = readableAccent(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(
+                        activeNote.title.ifBlank { "Quick note" },
+                        color = cardInk,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        ScratchpadPolicy.snippet(activeNote.body),
+                        color = cardMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenClipboard),
+                shape = RoundedCornerShape(16.dp),
+                color = cardColor,
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Clipboard & Snippets", color = cardInk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "$pinnedSnippetsCount pinned · $recentClipsCount recent",
+                            color = cardMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    Text("Ctrl+Shift+V", color = readableAccent(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (showSetupCard && setupStatus != null && !setupStatus.allDone) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenSetupGuide),
+                    shape = RoundedCornerShape(16.dp),
+                    color = cardColor,
+                    shadowElevation = 6.dp
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Laptop setup", color = cardInk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(setupStatus.progressLabel(), color = readableAccent(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            "Connect a keyboard, mirror to a TV, or add starter Web Apps.",
+                            color = cardMuted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier.desktopScrim(dark)) {
+        val twoColumn = maxWidth >= 840.dp && !short
+        val padTop = if (short) 12.dp else 22.dp
+        val padBottom = if (short) 10.dp else 16.dp
+        if (twoColumn) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 32.dp, end = 32.dp, top = padTop, bottom = padBottom),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                PrimaryColumn(Modifier.weight(1.2f))
+                SidePanelColumn(Modifier.weight(0.8f))
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, top = padTop, bottom = padBottom),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                PrimaryColumn(Modifier.fillMaxWidth())
+                SidePanelColumn(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebShortcutChip(dark: Boolean, shortcut: WebShortcut, onClick: () -> Unit) {
+    val cardColor = if (dark) argb(0x1B1218) else Color.White
+    val cardInk = if (dark) Color.White else argb(0x141210)
+    val cardMuted = if (dark) argb(0xD2C6CB) else argb(0x5E5653)
+    Surface(
+        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = cardColor,
+        shadowElevation = 6.dp
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(shortcut.title, color = cardInk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(WebShortcutPolicy.hostLabel(shortcut.url), color = cardMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -8,13 +8,19 @@ import kotlinx.coroutines.flow.map
 
 private val Context.onboardingStore by preferencesDataStore(name = "onboarding")
 private val accessOfferedKey = stringPreferencesKey("notification_access_offered")
+private val setupDismissedKey = stringPreferencesKey("setup_guide_dismissed")
 
 /** One-time first-run prompts. Each is shown at most once; Settings stays the place to change things later. */
 internal class OnboardingRepository(private val context: Context) {
     val accessOffered = context.onboardingStore.data.map { it[accessOfferedKey] == "true" }
+    val setupDismissed = context.onboardingStore.data.map { it[setupDismissedKey] == "true" }
 
     suspend fun markAccessOffered() {
         context.onboardingStore.edit { it[accessOfferedKey] = "true" }
+    }
+
+    suspend fun markSetupDismissed() {
+        context.onboardingStore.edit { it[setupDismissedKey] = "true" }
     }
 }
 

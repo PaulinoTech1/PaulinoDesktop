@@ -156,4 +156,27 @@ internal object WindowLayout {
         val y = top + ((bottom - top) - height) / 2
         return WindowTile(x, y, x + width, y + height)
     }
+
+    fun leftHalf(left: Int, top: Int, right: Int, bottom: Int): WindowTile {
+        val margin = 20
+        val gap = 12
+        val innerLeft = left + margin
+        val innerTop = top + margin
+        val innerRight = (right - margin).coerceAtLeast(innerLeft + 2)
+        val innerBottom = (bottom - margin).coerceAtLeast(innerTop + 1)
+        val halfWidth = ((innerRight - innerLeft - gap) / 2).coerceAtLeast(1)
+        return WindowTile(innerLeft, innerTop, innerLeft + halfWidth, innerBottom)
+    }
+
+    fun rightHalf(left: Int, top: Int, right: Int, bottom: Int): WindowTile {
+        val margin = 20
+        val gap = 12
+        val innerLeft = left + margin
+        val innerTop = top + margin
+        val innerRight = (right - margin).coerceAtLeast(innerLeft + 2)
+        val innerBottom = (bottom - margin).coerceAtLeast(innerTop + 1)
+        val halfWidth = ((innerRight - innerLeft - gap) / 2).coerceAtLeast(1)
+        val startX = (innerRight - halfWidth).coerceAtLeast(innerLeft)
+        return WindowTile(startX, innerTop, innerRight, innerBottom)
+    }
 }

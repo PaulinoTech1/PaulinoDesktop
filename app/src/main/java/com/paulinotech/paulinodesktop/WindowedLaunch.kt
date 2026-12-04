@@ -11,6 +11,13 @@ package com.paulinotech.paulinodesktop
  * PD the source, so when PD itself is in a desktop window the new app inherits freeform and gets the requested size.
  * While PD is full screen nothing changes: the app inherits full screen, as before.
  */
+internal enum class WindowSnap {
+    CENTER,
+    LEFT_HALF,
+    RIGHT_HALF,
+    FULLSCREEN
+}
+
 internal object WindowedLaunch {
     /** Only a bounded launch of an app in PD's own profile goes through PD's activity. Other profiles need LauncherApps. */
     fun viaDesktopActivity(hasBounds: Boolean, sameProfile: Boolean): Boolean = hasBounds && sameProfile
@@ -29,5 +36,7 @@ internal object WindowedLaunch {
     const val WORKSPACE_NOTE = "Android keeps apps full screen while this desktop is full screen, so the tiles may not apply."
 
     const val OPEN_WINDOW = "Open in a window"
+    const val SNAP_LEFT = "Snap left half"
+    const val SNAP_RIGHT = "Snap right half"
     const val OPEN_FULLSCREEN = "Open full screen"
 }

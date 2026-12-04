@@ -42,6 +42,7 @@ fun WorkspaceDialog(
     onRemove: (WorkspaceProfile, String) -> Unit,
     onMove: (WorkspaceProfile, String, Int) -> Unit,
     onLaunch: (WorkspaceProfile) -> Unit,
+    onCreateFromTemplate: (WorkspaceTemplate) -> Unit = {},
     shortcutSlots: List<String?>,
     onAssignShortcut: (Int, String) -> Unit,
     onClose: () -> Unit
@@ -73,6 +74,14 @@ fun WorkspaceDialog(
                     }
                 }
                 OutlinedButton(onClick = onCreate) { Text("New workspace") }
+                Text("Quick laptop templates (auto-fills installed apps)", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WorkspaceTemplates.all.forEach { template ->
+                        OutlinedButton(onClick = { onCreateFromTemplate(template) }) {
+                            Text("+ ${template.name}", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
                 if (profile != null) {
                     OutlinedTextField(
                         value = nameDraft,

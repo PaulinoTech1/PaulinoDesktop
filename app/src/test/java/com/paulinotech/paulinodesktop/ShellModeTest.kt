@@ -42,12 +42,17 @@ class ShellModeTest {
     @Test fun keyboardShortcutListCoversTheRealShortcuts() {
         val keys = ShellMode.keyboardShortcutLines().map { it.first }
         assertTrue(keys.contains("Ctrl+Space"))
+        assertTrue(keys.contains("Ctrl+E"))
+        assertTrue(keys.contains("Ctrl+N"))
+        assertTrue(keys.contains("Ctrl+Shift+V"))
+        assertTrue(keys.contains("Ctrl+F"))
+        assertTrue(keys.contains("Ctrl+,"))
         assertTrue(keys.contains("Ctrl+Shift+W"))
         assertTrue(keys.contains("Ctrl+1, Ctrl+2, or Ctrl+3"))
         assertTrue(keys.contains("Esc"))
         assertTrue(keys.contains("Ctrl+Tab"))
         assertTrue(keys.contains("Shift+Enter"))
-        assertEquals(8, keys.size)
+        assertEquals(13, keys.size)
     }
 
     @Test fun defaultWorkspacesKeepTheirKeys() {

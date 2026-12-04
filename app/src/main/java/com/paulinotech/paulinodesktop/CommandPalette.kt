@@ -52,6 +52,8 @@ data class PaletteResult(
 fun CommandPalette(
     query: String,
     onQueryChange: (String) -> Unit,
+    onAppendChar: (Char) -> Unit = { onQueryChange(query + it) },
+    onBackspace: () -> Unit = { if (query.isNotEmpty()) onQueryChange(query.dropLast(1)) },
     results: List<PaletteResult>,
     selectedIndex: Int,
     onMoveSelection: (Int) -> Unit,
@@ -73,7 +75,7 @@ fun CommandPalette(
                 OutlinedTextField(
                     value = query,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("Apps and commands") },
+                    placeholder = { Text("Apps, files, web apps, math (15% of 80), or units (10 km to mi)") },
                     readOnly = hardwareKeyboard,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -96,12 +98,12 @@ fun CommandPalette(
                                 val code = native.unicodeChar
                                 when {
                                     native.isCtrlPressed || native.isAltPressed || native.isMetaPressed -> false
-                                    native.keyCode == AndroidKeyEvent.KEYCODE_DEL && query.isNotEmpty() -> {
-                                        onQueryChange(query.dropLast(1))
+                                    native.keyCode == AndroidKeyEvent.KEYCODE_DEL -> {
+                                        onBackspace()
                                         true
                                     }
                                     code != 0 && !Character.isISOControl(code) -> {
-                                        onQueryChange(query + code.toChar())
+                                        onAppendChar(code.toChar())
                                         true
                                     }
                                     else -> false

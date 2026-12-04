@@ -42,6 +42,7 @@ internal fun SettingsDialog(
     onForgetFolder: () -> Unit,
     onNotificationAccess: () -> Unit,
     onTryNano: () -> Unit,
+    onOpenSetupGuide: () -> Unit = {},
     onClose: () -> Unit
 ) {
     Dialog(onDismissRequest = onClose) {
@@ -51,6 +52,7 @@ internal fun SettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("Settings", style = MaterialTheme.typography.titleLarge)
+                OutlinedButton(onClick = onOpenSetupGuide, modifier = Modifier.fillMaxWidth()) { Text("Laptop setup guide") }
                 Text("Appearance", style = MaterialTheme.typography.titleMedium)
                 Text("Theme", style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
