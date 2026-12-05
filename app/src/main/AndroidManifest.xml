@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <permission
+        android:name="com.paulinotech.paulinodesktop.SESSION"
+        android:protectionLevel="signature" />
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <package android:name="com.paulinotech.paulinocompanion" />
     </queries>
-    <application android:label="Paulino Desktop" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:supportsRtl="true">
+    <application android:label="Paulino Desktop" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:supportsRtl="true" tools:targetApi="s">
         <!-- singleTask: one desktop only. A launch from the phone or a move to the monitor reuses this task. -->
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:resizeableActivity="true">
             <intent-filter>
@@ -16,11 +21,56 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Optional SECONDARY_HOME entry point for external displays. Disabled until the user enables it in Settings. -->
+        <activity
+            android:name=".SecondaryDesktopActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.SECONDARY_HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".NotesWindowActivity"
+            android:label="Paulino Notes"
+            android:exported="true"
+            android:permission="com.paulinotech.paulinodesktop.SESSION"
+            android:documentLaunchMode="intoExisting"
+            android:taskAffinity=""
+            android:resizeableActivity="true" />
+        <activity
+            android:name=".FilesWindowActivity"
+            android:label="Paulino Files"
+            android:exported="true"
+            android:permission="com.paulinotech.paulinodesktop.SESSION"
+            android:documentLaunchMode="intoExisting"
+            android:taskAffinity=""
+            android:resizeableActivity="true" />
         <!-- ML Kit is initialized by the app, only after the hardware scan and only when on-device AI is turned on. See MlKitInitGate. -->
         <provider
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"
             android:authorities="${applicationId}.mlkitinitprovider"
             tools:node="remove" />
+        <!-- USB key for adb. DUMP is held by the adb shell and cannot be granted to an installed app. -->
+        <provider
+            android:name=".UsbKeyProvider"
+            android:authorities="com.paulinotech.paulinodesktop.usb"
+            android:exported="true"
+            android:readPermission="android.permission.DUMP"
+            android:writePermission="android.permission.DUMP" />
+        <activity
+            android:name=".SessionEntryActivity"
+            android:exported="true"
+            android:permission="com.paulinotech.paulinodesktop.SESSION"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver android:name=".SessionActionReceiver" android:exported="false" />
         <service
             android:name=".DesktopNotificationListener"

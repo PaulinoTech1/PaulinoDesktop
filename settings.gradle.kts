@@ -5,3 +5,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "PaulinoDesktop"
 include(":app")
+include(":companion")

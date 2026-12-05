@@ -24,6 +24,15 @@ class ShellModeTest {
         assertFalse(ShellMode.showDesktop(wide = false, overviewOpen = false, query = ""))
     }
 
+    @Test fun setupCardSaysWhenNoMonitorIsConnected() {
+        val phone = ShellMode.setupCardDetail(onMonitor = false)
+        assertTrue(phone.contains("No monitor connected"))
+        assertTrue(phone.contains("screen mirroring"))
+        val monitor = ShellMode.setupCardDetail(onMonitor = true)
+        assertFalse(monitor.contains("No monitor connected"))
+        assertTrue(monitor.contains("keyboard"))
+    }
+
     @Test fun dockPinHintIsOnlyOnTheWideEmptyDock() {
         assertTrue(ShellMode.showDockPinHint(pinnedEmpty = true, compact = false))
         assertFalse(ShellMode.showDockPinHint(pinnedEmpty = true, compact = true))

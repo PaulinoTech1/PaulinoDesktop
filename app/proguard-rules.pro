@@ -2,6 +2,12 @@
 -keep public class com.paulinotech.paulinodesktop.MainActivity
 -keep public class com.paulinotech.paulinodesktop.DesktopNotificationListener
 -keep public class com.paulinotech.paulinodesktop.SessionActionReceiver
+-keep public class com.paulinotech.paulinodesktop.SessionEntryActivity
+-keep public class com.paulinotech.paulinodesktop.SecondaryDesktopActivity
+-keep public class com.paulinotech.paulinodesktop.NotesWindowActivity
+-keep public class com.paulinotech.paulinodesktop.FilesWindowActivity
+-keep public class com.paulinotech.paulinodesktop.UsbKeyProvider { *; }
+-keep class com.paulinotech.paulinodesktop.UsbKey { *; }
 
 # Keep Kotlin coroutines and DataStore preferences reflection/serialization intact
 -keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {

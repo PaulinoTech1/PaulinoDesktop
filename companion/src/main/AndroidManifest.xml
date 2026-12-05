@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="com.paulinotech.paulinodesktop.SESSION" />
+    <queries>
+        <package android:name="com.paulinotech.paulinodesktop" />
+    </queries>
+    <application
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false"
+        android:supportsRtl="true">
+        <!-- Display-0 Phone Touchpad & Quick-Launch Deck -->
+        <activity
+            android:name=".TouchpadActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.paulinotech.paulinocompanion.ACTION_OPEN_TOUCHPAD" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Opt-in privacy-first AccessibilityService: global hotkeys + touchpad gesture injection, zero screen reading -->
+        <service
+            android:name=".GlobalShortcutService"
+            android:exported="true"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/global_shortcut_service" />
+        </service>
+
+        <!-- Opt-in floating edge dock pill for external displays -->
+        <service
+            android:name=".QuickDockService"
+            android:exported="false" />
+    </application>
+</manifest>

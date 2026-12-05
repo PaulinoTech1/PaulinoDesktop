@@ -128,10 +128,11 @@ class DesktopNotificationListener : NotificationListenerService() {
                 .take(6)
                 .map { note ->
                     val extras = note.notification.extras
-                    val title = extras?.getCharSequence("android.title")?.toString().orEmpty()
-                    val body = extras?.getCharSequence("android.text")?.toString().orEmpty()
+                    val rawTitle = extras?.getCharSequence("android.title")?.toString().orEmpty()
+                    val rawBody = extras?.getCharSequence("android.text")?.toString().orEmpty()
                     val label = labels.get(note.packageName)
-                    PostedNote(note.key, label, title.ifBlank { label }, body, note.isClearable) to note.notification.contentIntent
+                    val (title, body) = NotificationPreview.visible(label, rawTitle, rawBody, note.notification.visibility)
+                    PostedNote(note.key, label, title, body, note.isClearable) to note.notification.contentIntent
                 }
         } catch (_: SecurityException) {
             emptyList()

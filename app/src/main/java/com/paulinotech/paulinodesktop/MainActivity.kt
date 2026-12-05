@@ -7,10 +7,13 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
@@ -153,6 +156,19 @@ class MainActivity : ComponentActivity() {
     // Set only when the desktop starts on the phone with a monitor attached; cleared once the move or the stay is decided.
     private var holdForMonitor by mutableStateOf(false)
     private var hardware by mutableStateOf<HardwareSnapshot?>(null)
+    private var usbHeadline by mutableStateOf(UsbLink.headline(UsbCable()))
+    private var usbDetail by mutableStateOf(UsbLink.detail(UsbCable(), null, checking = false))
+    private var usbShell by mutableStateOf<String?>(null)
+    private var usbTunnelUp by mutableStateOf(false)
+    private var usbPinSaved by mutableStateOf(false)
+    private var secondaryHomeEnabled by mutableStateOf(false)
+    private var usbProviderOk: Boolean? = null
+    private val usbHealth = UsbHealth()
+    private var usbProbeJob: Job? = null
+    private var usbGeneration = 0
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) = applyUsb(intent)
+    }
     private val catalogCache = ConcurrentHashMap<String, CachedApp>()
     @Volatile private var iconSources: Map<String, android.content.pm.LauncherActivityInfo> = emptyMap()
     private val iconPx by lazy { ResourceBudget.iconPx(resources.displayMetrics.density) }
@@ -513,7 +529,7 @@ class MainActivity : ComponentActivity() {
                         short = short,
                         hardwareKeyboard = hardwareKeyboard,
                         loading = loading,
-                        message = message ?: ScreenMirror.statusLine(screenMirroring),
+                        message = message ?: listOfNotNull(usbShell, ScreenMirror.statusLine(screenMirroring)).joinToString(" ").ifBlank { null },
                         query = query,
                         onQueryChange = stableQueryChange,
                         visible = visible,
@@ -694,6 +710,14 @@ class MainActivity : ComponentActivity() {
                         onTierChoice = ::saveTierChoice,
                         nanoNotRecommended = TierPolicy.nanoNotRecommended(TierPolicy.effective(tierChoice, detectedTier)),
                         folderName = folderName,
+                        usbHeadline = usbHeadline,
+                        usbDetail = usbDetail,
+                        usbPinSaved = usbPinSaved,
+                        onClearUsbPin = ::clearUsbPin,
+                        secondaryHomeEnabled = secondaryHomeEnabled,
+                        onSecondaryHomeChange = ::toggleSecondaryHome,
+                        companionInstalled = isCompanionInstalled(),
+                        onOpenTouchpad = { settingsOpen = false; openCompanionTouchpad() },
                         onChooseFolder = { settingsOpen = false; folderPicker.launch(null) },
                         onForgetFolder = ::forgetFolder,
                         onNotificationAccess = { openSettingsPanel(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
@@ -824,6 +848,12 @@ class MainActivity : ComponentActivity() {
                         onInstallStarterWebApps = ::installStarterWebApps,
                         onOpenWorkspaces = stableEditWorkspaces,
                         onDismissBannerForever = ::dismissSetupBanner,
+                        usbHeadline = usbHeadline,
+                        usbDetail = usbDetail,
+                        usbReady = usbTunnelUp,
+                        companionStatuses = companionStatuses(),
+                        onOpenTouchpad = ::openCompanionTouchpad,
+                        onOpenUsbSettings = { setupGuideOpen = false; settingsOpen = true },
                         onClose = { setupGuideOpen = false }
                     )
                 }
@@ -1048,6 +1078,92 @@ class MainActivity : ComponentActivity() {
         return code.toChar()
     }
 
+    private fun startUsb() {
+        applyUsb(null)
+        val filter = IntentFilter(UsbLink.ACTION_USB_STATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(usbReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(usbReceiver, filter)
+        }
+    }
+
+    private fun stopUsb() {
+        usbProbeJob?.cancel()
+        try {
+            unregisterReceiver(usbReceiver)
+        } catch (_: IllegalArgumentException) {
+            // Already unregistered.
+        }
+    }
+
+    private fun usbProviderReady(): Boolean {
+        usbProviderOk?.let { return it }
+        val ready = UsbConfig.providerInstalled(applicationContext)
+        usbProviderOk = ready
+        return ready
+    }
+
+    private fun clearUsbPin() {
+        UsbKey.clearPin(applicationContext)
+        usbPinSaved = false
+        usbHealth.reset()
+        applyUsb(null)
+    }
+
+    private fun publishUsb(cable: UsbCable, tunnel: UsbProbe.Result?, checking: Boolean) {
+        usbHeadline = UsbLink.headline(cable)
+        usbDetail = UsbLink.detail(cable, tunnel, checking)
+        usbShell = UsbLink.shellLine(cable, tunnel, checking)
+        usbTunnelUp = !checking && tunnel == UsbProbe.Result.REACHABLE
+    }
+
+    private fun applyUsb(sticky: Intent?) {
+        val cable = UsbLink.read(sticky ?: registerReceiver(null, IntentFilter(UsbLink.ACTION_USB_STATE)))
+        val generation = ++usbGeneration
+        usbPinSaved = UsbKey.hasPin(applicationContext)
+        if (!usbProviderReady()) {
+            usbProbeJob?.cancel()
+            usbHeadline = "USB configuration"
+            usbDetail = UsbConfig.MISSING_PROVIDER
+            usbShell = "USB configuration needs a reinstall"
+            usbTunnelUp = false
+            return
+        }
+        if (!UsbLink.worthProbing(cable)) {
+            usbProbeJob?.cancel()
+            publishUsb(cable, null, checking = false)
+            return
+        }
+        when (usbHealth.decide()) {
+            false -> publishUsb(cable, UsbProbe.Result.STALLED, checking = false)
+            true -> publishUsb(cable, UsbProbe.Result.REACHABLE, checking = false)
+            null -> {
+                publishUsb(cable, null, checking = true)
+                usbProbeJob?.cancel()
+                usbProbeJob = scope.launch(Dispatchers.IO) {
+                    val pin = UsbKey.pin(applicationContext)
+                    val result = if (pin != null) {
+                        UsbProbe.checkPinned(UsbLink.TUNNEL_HOST, UsbLink.TUNNEL_PORT, pin)
+                    } else {
+                        UsbProbe.tcp(UsbLink.TUNNEL_HOST, UsbLink.TUNNEL_PORT)
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (generation != usbGeneration) return@withContext
+                        when (result) {
+                            UsbProbe.Result.REACHABLE -> usbHealth.ok()
+                            UsbProbe.Result.STALLED -> usbHealth.down()
+                            UsbProbe.Result.REFUSED, UsbProbe.Result.OPEN -> usbHealth.unsure()
+                        }
+                        usbPinSaved = pin != null
+                        publishUsb(cable, result, checking = false)
+                    }
+                }
+            }
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         AppVisibility.started = true
@@ -1058,6 +1174,7 @@ class MainActivity : ComponentActivity() {
         getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
         clips = clipBuffer.add(clipboardText())
         launcherApps.registerCallback(changes, mainHandler)
+        startUsb()
         refresh()
     }
 
@@ -1069,6 +1186,7 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(deferredScan)
         getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         launcherApps.unregisterCallback(changes)
+        stopUsb()
         super.onStop()
     }
 
@@ -1450,6 +1568,7 @@ class MainActivity : ComponentActivity() {
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(DisplayHandoff.EXTRA_SELF_MOVE, true)
+        SessionGate.stamp(move)
         if (paletteOpen) move.putExtra("session", "commands")
         return try {
             startActivity(move, options.toBundle())
@@ -1464,7 +1583,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consumeSessionIntent(source: Intent?) {
-        when (source?.getStringExtra("session")) {
+        if (source == null) return
+        if (!SessionGate.accept(source)) {
+            source.removeExtra("session")
+            source.removeExtra(SessionActions.EXTRA_INDEX)
+            return
+        }
+        when (source.getStringExtra("session")) {
             "commands" -> {
                 paletteOpen = true
                 updatePaletteQuery("")
@@ -1478,11 +1603,84 @@ class MainActivity : ComponentActivity() {
                 notesOpen = true
                 source.removeExtra("session")
             }
+            "files-window" -> {
+                openFilesInWindow()
+                source.removeExtra("session")
+            }
+            "notes-window" -> {
+                openNotesInWindow()
+                source.removeExtra("session")
+            }
+            "switcher" -> {
+                openSwitcher(backward = false, fromKeyboard = false)
+                source.removeExtra("session")
+            }
+            "touchpad" -> {
+                openCompanionTouchpad()
+                source.removeExtra("session")
+            }
             "workspace" -> {
                 pendingWorkspace = source.getIntExtra(SessionActions.EXTRA_INDEX, 0)
                 source.removeExtra("session")
                 launchPendingWorkspace()
             }
+        }
+    }
+
+    private fun toggleSecondaryHome(enable: Boolean) {
+        if (SecondaryHomeToggle.setEnabled(applicationContext, enable)) {
+            secondaryHomeEnabled = enable
+            message = if (enable) {
+                "External display home enabled. Reconnect the monitor or choose Paulino Desktop as the external home."
+            } else {
+                "External display home disabled."
+            }
+        } else {
+            message = "Could not update external display home on this device."
+        }
+    }
+
+    private fun installedPackageSet(): Set<String> {
+        val fromCatalog = apps.mapTo(HashSet()) { it.component.packageName }
+        if (isCompanionInstalled()) fromCatalog += CompanionEcosystem.COMPANION_PACKAGE
+        return fromCatalog
+    }
+
+    private fun isCompanionInstalled(): Boolean = try {
+        packageManager.getPackageInfo(CompanionEcosystem.COMPANION_PACKAGE, 0)
+        true
+    } catch (_: RuntimeException) {
+        false
+    }
+
+    private fun companionStatuses(): List<CompanionStatus> =
+        CompanionEcosystem.evaluate(installedPackageSet())
+
+    private fun openNotesInWindow() {
+        val targetId = DesktopWindowsPolicy.targetDisplayFor(
+            ToolWindowKind.NOTES,
+            currentDisplayId(),
+            connectedMonitorId(),
+            screenMirroring
+        )
+        val bounds = if (targetId != Display.DEFAULT_DISPLAY) snapBounds(DesktopWindowsPolicy.defaultSnapFor(ToolWindowKind.NOTES)) else null
+        if (!DesktopWindows.openNotesWindow(this, targetId, bounds, selectedNoteId)) notesOpen = true
+    }
+
+    private fun openFilesInWindow() {
+        val targetId = DesktopWindowsPolicy.targetDisplayFor(
+            ToolWindowKind.FILES,
+            currentDisplayId(),
+            connectedMonitorId(),
+            screenMirroring
+        )
+        val bounds = if (targetId != Display.DEFAULT_DISPLAY) snapBounds(DesktopWindowsPolicy.defaultSnapFor(ToolWindowKind.FILES)) else null
+        if (!DesktopWindows.openFilesWindow(this, targetId, bounds, folderUri, folderName)) openFilesBrowser()
+    }
+
+    private fun openCompanionTouchpad() {
+        if (!DesktopWindows.openCompanionTouchpad(this, connectedMonitorId())) {
+            message = "Install Paulino Companion to use the phone as a trackpad."
         }
     }
 
@@ -2145,13 +2343,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun useClip(text: String) {
-        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Paulino Desktop", text))
+        val clip = ClipData.newPlainText("Paulino Desktop", text)
+        ClipPrivacy.markSensitive(clip)
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
         message = "Copied."
     }
 
     private fun clipboardText(): String {
         val clip = getSystemService(ClipboardManager::class.java)?.primaryClip ?: return ""
         if (clip.itemCount == 0) return ""
+        if (ClipPrivacy.isSensitive(Build.VERSION.SDK_INT, clip.description?.extras)) return ""
         return clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
     }
 
@@ -2452,7 +2653,11 @@ class MainActivity : ComponentActivity() {
             PaletteResult("wifi", "Wi-Fi settings", "Command") { openSettingsPanel(Settings.ACTION_WIFI_SETTINGS) },
             PaletteResult("display", "Display settings", "Command") { openSettingsPanel(Settings.ACTION_DISPLAY_SETTINGS) },
             PaletteResult("sound", "Sound settings", "Command") { openSettingsPanel(Settings.ACTION_SOUND_SETTINGS) },
-            PaletteResult("bluetooth", "Bluetooth settings", "Command") { openSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS) }
+            PaletteResult("bluetooth", "Bluetooth settings", "Command") { openSettingsPanel(Settings.ACTION_BLUETOOTH_SETTINGS) },
+            PaletteResult("usb", "USB connection", usbHeadline) { settingsOpen = true },
+            PaletteResult("touchpad", "Open Phone Touchpad", "Paulino Companion") { openCompanionTouchpad() },
+            PaletteResult("files-window", "Open files in a window", "Companion") { openFilesInWindow() },
+            PaletteResult("notes-window", "Open notes in a window", "Companion") { openNotesInWindow() }
         )
         val commands = (if (query.isBlank()) primary else primary + typedCommands) + workspaceProfiles.map { profile ->
             val shortcut = ShellMode.shortcutLabel(profile.id, shortcutSlots, workspaceProfiles)

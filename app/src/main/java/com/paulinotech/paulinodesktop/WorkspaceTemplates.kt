@@ -17,12 +17,13 @@ data class WorkspaceTemplate(
  */
 internal object WorkspaceTemplates {
     private val browsers = listOf("chrome", "firefox", "brave", "edge", "browser", "duckduckgo", "opera", "vivaldi", "samsung internet", "sbrowser")
-    private val docsOrNotes = listOf("docs", "word", "writer", "keep", "notes", "obsidian", "notion", "evernote", "onenote", "jorte")
+    private val docsOrNotes = listOf("docs", "word", "writer", "collabora", "onlyoffice", "keep", "notes", "obsidian", "notion", "evernote", "onenote", "jorte")
     private val calculators = listOf("calculator", "calc")
     private val mailApps = listOf("gmail", "outlook", "mail", "proton", "thunderbird", "k9", "fastmail")
     private val filesApps = listOf("files", "my files", "document", "solid explorer", "cx file", "file manager")
     private val calendarApps = listOf("calendar", "agenda")
     private val messagingApps = listOf("messages", "whatsapp", "signal", "telegram", "slack", "discord", "teams")
+    private val terminalApps = listOf("termux", "terminal", "linux", "ssh", "juicessh", "connectbot", "acode", "code")
 
     val all = listOf(
         WorkspaceTemplate(
@@ -48,6 +49,12 @@ internal object WorkspaceTemplates {
             name = "Daily",
             summary = "Browser, Mail, and Messaging",
             slots = listOf(browsers, mailApps, messagingApps)
+        ),
+        WorkspaceTemplate(
+            id = "linux-dev",
+            name = "Linux & Dev",
+            summary = "Terminal/Linux, Browser, and Files",
+            slots = listOf(terminalApps, browsers, filesApps)
         )
     )
 

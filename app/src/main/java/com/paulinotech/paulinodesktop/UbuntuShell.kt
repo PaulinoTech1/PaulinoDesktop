@@ -250,6 +250,7 @@ fun UbuntuDesktop(
                         recentClipsCount = clips.size,
                         setupStatus = setupStatus,
                         showSetupCard = showSetupCard,
+                        setupDetail = ShellMode.setupCardDetail(onMonitor),
                         onOpenSetupGuide = onOpenSetupGuide,
                         tip = ShellMode.desktopTip(onMonitor),
                         modifier = Modifier.fillMaxSize()
@@ -259,6 +260,10 @@ fun UbuntuDesktop(
                         hardwareKeyboard = hardwareKeyboard,
                         loading = loading,
                         message = message,
+                        showSetupCard = showSetupCard,
+                        setupStatus = setupStatus,
+                        setupDetail = ShellMode.setupCardDetail(onMonitor),
+                        onOpenSetupGuide = onOpenSetupGuide,
                         query = query,
                         onQueryChange = onQueryChange,
                         visible = visible,
@@ -794,6 +799,7 @@ private fun DesktopStage(
     recentClipsCount: Int,
     setupStatus: LaptopSetupStatus?,
     showSetupCard: Boolean,
+    setupDetail: String,
     onOpenSetupGuide: () -> Unit,
     tip: String,
     modifier: Modifier
@@ -1065,7 +1071,7 @@ private fun DesktopStage(
                             Text(setupStatus.progressLabel(), color = readableAccent(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                         Text(
-                            "Connect a keyboard, mirror to a TV, or add starter Web Apps.",
+                            setupDetail,
                             color = cardMuted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1165,6 +1171,10 @@ private fun Overview(
     onMenu: (LaunchableApp) -> Unit,
     searchFocus: FocusRequester,
     wide: Boolean,
+    showSetupCard: Boolean = false,
+    setupStatus: LaptopSetupStatus? = null,
+    setupDetail: String = "",
+    onOpenSetupGuide: () -> Unit = {},
     modifier: Modifier
 ) {
     val listState = rememberLazyListState()
@@ -1202,6 +1212,26 @@ private fun Overview(
             )
             if (loading) Text("Loading applications…", color = MaterialTheme.colorScheme.onSurface)
             StatusLine(message, MaterialTheme.colorScheme.onSurface)
+            if (showSetupCard && setupStatus != null && !setupStatus.allDone) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenSetupGuide),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Laptop setup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(setupStatus.progressLabel(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(setupDetail, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             Text(
                 if (wide) "${visible.size} applications  ·  Pin adds one to the taskbar" else "${visible.size} applications",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

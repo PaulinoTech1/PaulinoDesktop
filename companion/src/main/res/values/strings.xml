@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Paulino Companion</string>
+    <string name="accessibility_service_label">Paulino Global Hotkeys &amp; Touchpad</string>
+    <string name="accessibility_service_description">Intercepts global desktop shortcuts (Ctrl+Space, Alt+Tab, Meta+E, Meta+N, Meta+D) and forwards Phone Touchpad taps and scrolls to your external monitor. Never reads screen text or passwords.</string>
+</resources>

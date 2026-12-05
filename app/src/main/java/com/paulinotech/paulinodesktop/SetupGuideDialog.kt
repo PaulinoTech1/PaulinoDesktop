@@ -36,6 +36,12 @@ internal fun SetupGuideDialog(
     onInstallStarterWebApps: () -> Unit,
     onOpenWorkspaces: () -> Unit,
     onDismissBannerForever: () -> Unit,
+    usbHeadline: String = "No USB cable",
+    usbDetail: String = "No USB cable is connected.",
+    usbReady: Boolean = false,
+    onOpenUsbSettings: () -> Unit = {},
+    companionStatuses: List<CompanionStatus> = emptyList(),
+    onOpenTouchpad: () -> Unit = {},
     onClose: () -> Unit
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -126,12 +132,41 @@ internal fun SetupGuideDialog(
                         detail = if (status.workspacesReady) {
                             "${status.populatedWorkspaceCount} workspace(s) ready. Launch them with Ctrl+1, Ctrl+2, or Ctrl+3."
                         } else {
-                            "Group apps and pinned Web Apps for Study, Writing, or Job Search. Open Workspaces and tap a template to auto-fill with apps already on this phone."
+                            "Group apps and pinned Web Apps for Study, Writing, Job Search, or Linux & Dev. Open Workspaces and tap a template to auto-fill with apps already on this phone."
                         },
                         actions = {
                             Button(onClick = { onClose(); onOpenWorkspaces() }) { Text("Open Workspaces") }
                         }
                     )
+
+                    SetupStepCard(
+                        done = usbReady,
+                        title = "USB to a computer",
+                        detail = "$usbHeadline. $usbDetail",
+                        actions = {
+                            OutlinedButton(onClick = onOpenUsbSettings) { Text("USB settings") }
+                        }
+                    )
+
+                    if (companionStatuses.isNotEmpty()) {
+                        Text(
+                            "Companion and secondary apps",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                        companionStatuses.forEach { item ->
+                            SetupStepCard(
+                                done = item.installed,
+                                title = item.recommendation.title,
+                                detail = item.recommendation.summary,
+                                actions = {
+                                    if (item.recommendation.category == CompanionCategory.COMPANION && item.installed) {
+                                        Button(onClick = { onClose(); onOpenTouchpad() }) { Text("Open Phone Touchpad") }
+                                    }
+                                }
+                            )
+                        }
+                    }
 
                     SetupStepCard(
                         done = sessionOn,

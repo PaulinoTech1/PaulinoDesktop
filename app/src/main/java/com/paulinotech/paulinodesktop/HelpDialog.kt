@@ -63,6 +63,11 @@ internal fun HelpDialog(onOpenSetupGuide: () -> Unit, onClose: () -> Unit) {
                     Text("• Unit converter: type 10 km to mi, 72 f to c, 5 ft to cm, 1 kg to lb, or 1024 mb to gb → Enter copies.", style = MaterialTheme.typography.bodyMedium)
                     Text("• Files & Web apps: type any filename in your connected folder or any pinned web app name to open it directly.", style = MaterialTheme.typography.bodyMedium)
 
+                    Text("USB to a computer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    UsbConfig.helpLines().forEach { line ->
+                        Text("• $line", style = MaterialTheme.typography.bodyMedium)
+                    }
+
                     Text("Files, Notes & PDFs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("• Pin up to 4 folders (Documents, Downloads, School) in the Files browser (Ctrl+E), preview PDFs/images/text built-in, rename, delete, or share.", style = MaterialTheme.typography.bodyMedium)
                     Text("• Open any .txt or .md file directly in Notes (Ctrl+N) to edit and save back, or export/print any note to a real PDF.", style = MaterialTheme.typography.bodyMedium)

@@ -20,6 +20,11 @@ internal object ShellMode {
         if (onMonitor) "Apps open full screen on the monitor. Press Back in an app to return here. Ctrl+Space opens commands."
         else "The taskbar holds pinned apps. Pin is on each icon in Apps. Ctrl+Space opens commands."
 
+    /** Shown on the phone catalog and the desktop until setup is finished. */
+    fun setupCardDetail(onMonitor: Boolean): String =
+        if (onMonitor) "Connect a keyboard, or add starter web apps."
+        else "No monitor connected. Pair a keyboard, turn on screen mirroring for a TV, or add starter web apps."
+
     fun taskbarRecent(pinned: List<String>, recent: List<String>): List<String> {
         val pins = pinned.toSet()
         return recent.filter { it !in pins }.distinct()

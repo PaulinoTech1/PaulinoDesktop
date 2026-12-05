@@ -29,7 +29,7 @@ internal object Onboarding {
     fun shouldOfferAccess(offered: Boolean, granted: Boolean): Boolean = !offered && !granted
 
     const val ACCESS_TITLE = "Show notifications on the desktop?"
-    const val ACCESS_BODY = "Paulino Desktop can list your phone's notifications in the top bar, including message text, and open them from there. Android keeps this off until you allow it. You can change it any time in Settings."
+    const val ACCESS_BODY = "Paulino Desktop can list your phone's notifications in the top bar and open them from there. Message text stays off that bar, and one-time codes in a title are hidden. Android keeps this off until you allow it. You can change it any time in Settings."
     const val ACCESS_ACCEPT = "Open Android settings"
     const val ACCESS_LATER = "Not now"
 }
