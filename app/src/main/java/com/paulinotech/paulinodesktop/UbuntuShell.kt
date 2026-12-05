@@ -1175,7 +1175,12 @@ private fun Overview(
         if (wide) gridState.animateScrollToItem(index) else listState.animateScrollToItem(index)
     }
     val panelColor = MaterialTheme.colorScheme.surface.copy(alpha = if (wide) 0.9f else 1f)
-    Surface(modifier = modifier.padding(if (wide) 12.dp else 0.dp), shape = RoundedCornerShape(if (wide) 18.dp else 0.dp), color = panelColor) {
+    Surface(
+        modifier = modifier.padding(if (wide) 12.dp else 0.dp),
+        shape = RoundedCornerShape(if (wide) 18.dp else 0.dp),
+        color = panelColor,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
         Column(Modifier.fillMaxSize().padding(if (wide) 16.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = query,
@@ -1195,13 +1200,14 @@ private fun Overview(
                 },
                 modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
             )
-            if (loading) Text("Loading applications…")
+            if (loading) Text("Loading applications…", color = MaterialTheme.colorScheme.onSurface)
             StatusLine(message, MaterialTheme.colorScheme.onSurface)
             Text(
                 if (wide) "${visible.size} applications  ·  Pin adds one to the taskbar" else "${visible.size} applications",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelLarge
             )
-            if (!loading && visible.isEmpty()) Text("No matching applications")
+            if (!loading && visible.isEmpty()) Text("No matching applications", color = MaterialTheme.colorScheme.onSurface)
             val duplicateLabels = visible.groupingBy { it.label.lowercase() }.eachCount().filter { it.value > 1 }.keys
             if (wide) {
                 LazyVerticalGrid(
@@ -1265,6 +1271,8 @@ private fun AppCard(
 ) {
     val interaction = remember(app.key) { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val textInk = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val subInk = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         modifier = Modifier.fillMaxWidth().onSecondaryClick(onMenu),
         shape = RoundedCornerShape(if (grid) 14.dp else 10.dp),
@@ -1272,7 +1280,8 @@ private fun AppCard(
             selected -> MaterialTheme.colorScheme.primaryContainer
             hovered -> MaterialTheme.colorScheme.secondaryContainer
             else -> Color.Transparent
-        }
+        },
+        contentColor = textInk
     ) {
         if (grid) {
             Column(
@@ -1285,6 +1294,8 @@ private fun AppCard(
                 }
                 Text(
                     app.label,
+                    color = textInk,
+                    fontWeight = FontWeight.Medium,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1292,11 +1303,12 @@ private fun AppCard(
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(interactionSource = interaction, indication = null, onClick = onLaunch)
                 )
                 AppLabels.rowDetail(showProfile, app.profileLabel, app.component.packageName, packageHint != null)?.let { detail ->
-                    Text(detail, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    Text(detail, color = subInk, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 }
                 Text(
                     if (favorite) "Pinned" else "Pin",
                     color = readableAccent(),
+                    fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier
                         .pointerHoverIcon(PointerIcon.Hand)
@@ -1313,9 +1325,9 @@ private fun AppCard(
                 ) {
                     AppIcon(app, 36.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(app.label, color = textInk, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         AppLabels.rowDetail(showProfile, app.profileLabel, app.component.packageName, packageHint != null)?.let { detail ->
-                            Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(detail, color = subInk, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1324,7 +1336,7 @@ private fun AppCard(
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).semantics {
                         contentDescription = if (favorite) "Unpin ${app.label} from the taskbar" else "Pin ${app.label} to the taskbar"
                     }
-                ) { Text(if (favorite) "★" else "☆", color = if (favorite) readableAccent() else MaterialTheme.colorScheme.onSurface) }
+                ) { Text(if (favorite) "★" else "☆", color = if (favorite) readableAccent() else textInk) }
             }
         }
     }

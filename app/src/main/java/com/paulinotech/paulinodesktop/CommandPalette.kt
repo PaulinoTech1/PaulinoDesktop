@@ -122,13 +122,16 @@ fun CommandPalette(
                     itemsIndexed(results, key = { _, result -> result.id }) { index, result ->
                         val interaction = remember(result.id) { MutableInteractionSource() }
                         val hovered by interaction.collectIsHoveredAsState()
+                        val rowInk = if (index == selectedIndex) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        val rowMuted = if (index == selectedIndex) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = when {
                                 index == selectedIndex -> MaterialTheme.colorScheme.primaryContainer
                                 hovered -> MaterialTheme.colorScheme.secondaryContainer
                                 else -> Color.Transparent
-                            }
+                            },
+                            contentColor = rowInk
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable(
@@ -137,8 +140,8 @@ fun CommandPalette(
                                 ) { onSelect(result) }.padding(10.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(result.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(result.detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(result.title, color = rowInk, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(result.detail, color = rowMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }

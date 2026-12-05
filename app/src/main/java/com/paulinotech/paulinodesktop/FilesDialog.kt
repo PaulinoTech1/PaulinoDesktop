@@ -345,7 +345,8 @@ private fun FileBrowserRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
-        color = if (hovered) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+        color = if (hovered) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Row(
             modifier = Modifier

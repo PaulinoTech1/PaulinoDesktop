@@ -440,7 +440,9 @@ class MainActivity : ComponentActivity() {
                     onPrimaryContainer = Color(0xFFFFF3EC),
                     secondary = Color(0xFFE7B5A6),
                     secondaryContainer = Color(0xFF3C2824),
+                    onSecondaryContainer = Color(0xFFF6F5F4),
                     background = Color(0xFF1A0A12),
+                    onBackground = Color(0xFFF6F5F4),
                     surface = Color(0xFF24141C),
                     onSurface = Color(0xFFF6F5F4),
                     onSurfaceVariant = Color(0xFFD2C6CB)
@@ -451,7 +453,9 @@ class MainActivity : ComponentActivity() {
                     onPrimaryContainer = Color(0xFF3D1208),
                     secondary = Color(0xFF77216F),
                     secondaryContainer = Color(0xFFF6D8F3),
+                    onSecondaryContainer = Color(0xFF1C1B1A),
                     background = Color(0xFFF6F5F4),
+                    onBackground = Color(0xFF1C1B1A),
                     surface = Color(0xFFFFFBFA),
                     onSurface = Color(0xFF1C1B1A),
                     onSurfaceVariant = Color(0xFF5E5653)
