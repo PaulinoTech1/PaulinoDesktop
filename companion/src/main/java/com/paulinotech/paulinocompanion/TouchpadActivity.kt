@@ -1,10 +1,14 @@
 package com.paulinotech.paulinocompanion
 
+import android.app.ActivityOptions
 import android.content.Intent
-import android.graphics.Point
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Display
 import androidx.activity.ComponentActivity
@@ -44,26 +48,47 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
  * Display-0 Phone Touchpad & Quick-Launch Deck for Paulino Desktop.
- * Turns the phone screen into a multi-touch trackpad, left/right mouse buttons, media controller,
- * and quick launcher while Paulino Desktop runs on an external monitor.
+ * Tracks external display plug/unplug in real time via DisplayManager.DisplayListener,
+ * surfaces exact Pixel permission/overlay diagnostics, and keeps itself on the phone screen.
  */
 class TouchpadActivity : ComponentActivity() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var displayManager: DisplayManager? = null
+
     private var monitorId by mutableIntStateOf(Display.DEFAULT_DISPLAY)
     private var monitorWidth by mutableIntStateOf(1920)
     private var monitorHeight by mutableIntStateOf(1080)
+    private var onExternalDisplay by mutableStateOf(false)
     private var pointer by mutableStateOf(TouchpadEngine.centerOf(1920, 1080))
     private var sensitivity by mutableFloatStateOf(TouchpadEngine.DEFAULT_SENSITIVITY)
     private var statusText by mutableStateOf("Ready")
+    private var diagnosticError by mutableStateOf<String?>(null)
     private var accessibilityConnected by mutableStateOf(false)
     private var dockRunning by mutableStateOf(false)
     private var desktopInstalled by mutableStateOf(false)
 
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {
+            mainHandler.post { refreshConnectionState() }
+        }
+
+        override fun onDisplayRemoved(displayId: Int) {
+            mainHandler.post { refreshConnectionState() }
+        }
+
+        override fun onDisplayChanged(displayId: Int) {
+            mainHandler.post { refreshConnectionState() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        displayManager = getSystemService(DisplayManager::class.java)
         refreshConnectionState()
 
         setContent {
@@ -102,7 +127,36 @@ class TouchpadActivity : ComponentActivity() {
                             OutlinedButton(onClick = { refreshConnectionState() }) { Text("Refresh") }
                         }
 
-                        // Companion superpower toggles
+                        if (onExternalDisplay) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF3A241A),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Touchpad opened on the monitor instead of the phone.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(onClick = { moveTouchpadToPhone() }) { Text("Move to phone") }
+                                }
+                            }
+                        }
+
+                        diagnosticError?.let { err ->
+                            Text(
+                                err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFF8A65)
+                            )
+                        }
+
+                        // Companion superpower toggles (includes Pixel Restricted Settings shortcut)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -111,6 +165,7 @@ class TouchpadActivity : ComponentActivity() {
                                 Button(onClick = { openAccessibilitySettings() }) { Text("Hotkeys & Touch: On") }
                             } else {
                                 OutlinedButton(onClick = { openAccessibilitySettings() }) { Text("Enable Hotkeys & Touch") }
+                                OutlinedButton(onClick = { openAppDetailsForRestrictedSettings() }) { Text("Allow Restricted Settings") }
                             }
                             if (dockRunning) {
                                 Button(onClick = { stopQuickDock() }) { Text("Edge Dock: On") }
@@ -194,7 +249,7 @@ class TouchpadActivity : ComponentActivity() {
                                         val elapsed = System.currentTimeMillis() - downTime
                                         if (TouchpadEngine.isTap(totalDist, elapsed)) {
                                             if (maxPointers >= 2) injectRightClick() else injectLeftClick()
-                                        } else if (maxPointers >= 2 && kotlin.math.abs(twoFingerDeltaY) > 12f) {
+                                        } else if (maxPointers >= 2 && abs(twoFingerDeltaY) > 12f) {
                                             injectScroll(twoFingerDeltaY)
                                         }
                                     }
@@ -252,16 +307,33 @@ class TouchpadActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        displayManager?.registerDisplayListener(displayListener, mainHandler)
+        refreshConnectionState()
+    }
+
+    override fun onStop() {
+        displayManager?.unregisterDisplayListener(displayListener)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshConnectionState()
     }
 
     @Suppress("DEPRECATION")
+    private fun currentActivityDisplayId(): Int =
+        if (Build.VERSION.SDK_INT >= 30) display?.displayId ?: Display.DEFAULT_DISPLAY
+        else windowManager.defaultDisplay.displayId
+
     private fun refreshConnectionState() {
         desktopInstalled = DesktopBridge.isDesktopInstalled(this)
         accessibilityConnected = GlobalShortcutService.isConnected
         dockRunning = QuickDockService.isRunning
+        onExternalDisplay = currentActivityDisplayId() != Display.DEFAULT_DISPLAY
+        diagnosticError = QuickDockService.lastError ?: GlobalShortcutService.lastGestureError
 
         val preferred = intent?.getIntExtra(
             "com.paulinotech.paulinocompanion.EXTRA_TARGET_DISPLAY_ID",
@@ -269,21 +341,30 @@ class TouchpadActivity : ComponentActivity() {
         ) ?: Display.DEFAULT_DISPLAY
         val monitor = DesktopBridge.connectedMonitor(this)
         if (monitor != null) {
+            val changed = monitorId != monitor.displayId
             monitorId = monitor.displayId
-            val size = Point()
-            monitor.getRealSize(size)
-            if (size.x > 0 && size.y > 0) {
-                monitorWidth = size.x
-                monitorHeight = size.y
-                pointer = TouchpadEngine.centerOf(monitorWidth, monitorHeight)
-            }
+            val (w, h) = DesktopBridge.displaySize(this, monitor)
+            monitorWidth = w
+            monitorHeight = h
+            if (changed) pointer = TouchpadEngine.centerOf(w, h)
         } else {
             monitorId = preferred
         }
         statusText = when {
             !desktopInstalled -> "Install Paulino Desktop"
-            !accessibilityConnected -> "Enable Hotkeys & Touch to click"
+            !accessibilityConnected -> "Enable Hotkeys & Touch (Allow Restricted Settings first on Pixel)"
             else -> "Connected"
+        }
+    }
+
+    private fun moveTouchpadToPhone() {
+        val relaunch = Intent(this, TouchpadActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+        try {
+            startActivity(relaunch, options.toBundle())
+        } catch (error: RuntimeException) {
+            diagnosticError = "Could not move to phone screen: ${error.message ?: error.javaClass.simpleName}"
         }
     }
 
@@ -299,6 +380,7 @@ class TouchpadActivity : ComponentActivity() {
             return
         }
         service.performTap(monitorId, pointer.x, pointer.y)
+        diagnosticError = GlobalShortcutService.lastGestureError
     }
 
     private fun injectRightClick() {
@@ -308,12 +390,14 @@ class TouchpadActivity : ComponentActivity() {
             return
         }
         service.performLongPress(monitorId, pointer.x, pointer.y)
+        diagnosticError = GlobalShortcutService.lastGestureError
     }
 
     private fun injectScroll(deltaY: Float) {
         val service = GlobalShortcutService.instance ?: return
         val vector = TouchpadEngine.scrollGesture(pointer, deltaY, monitorWidth, monitorHeight)
         service.performScroll(monitorId, vector)
+        diagnosticError = GlobalShortcutService.lastGestureError
     }
 
     private fun adjustVolume(direction: Int) {
@@ -329,6 +413,16 @@ class TouchpadActivity : ComponentActivity() {
         }
     }
 
+    private fun openAppDetailsForRestrictedSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            )
+        } catch (_: RuntimeException) {
+            statusText = "Open Settings > Apps > Paulino Companion > ⋮ > Allow restricted settings"
+        }
+    }
+
     private fun startQuickDock() {
         if (!Settings.canDrawOverlays(this)) {
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
@@ -340,13 +434,17 @@ class TouchpadActivity : ComponentActivity() {
             return
         }
         startService(Intent(this, QuickDockService::class.java).setAction(QuickDockService.ACTION_START))
-        dockRunning = true
-        statusText = "Edge dock started"
+        mainHandler.postDelayed({
+            dockRunning = QuickDockService.isRunning
+            diagnosticError = QuickDockService.lastError
+            statusText = if (dockRunning) "Edge dock active" else "Edge dock did not start"
+        }, 350L)
     }
 
     private fun stopQuickDock() {
         startService(Intent(this, QuickDockService::class.java).setAction(QuickDockService.ACTION_STOP))
         dockRunning = false
+        diagnosticError = null
         statusText = "Edge dock stopped"
     }
 }

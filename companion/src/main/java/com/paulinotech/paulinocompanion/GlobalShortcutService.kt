@@ -22,6 +22,7 @@ class GlobalShortcutService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        lastGestureError = null
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -47,7 +48,7 @@ class GlobalShortcutService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         if (!GlobalShortcutPolicy.shouldTrigger(lastTriggerMs, now)) return true
         lastTriggerMs = now
-        DesktopBridge.dispatch(applicationContext, action)
+        DesktopBridge.dispatch(this, action)
         return true
     }
 
@@ -77,8 +78,11 @@ class GlobalShortcutService : AccessibilityService() {
             builder.setDisplayId(displayId)
         }
         return try {
-            dispatchGesture(builder.build(), null, null)
-        } catch (_: RuntimeException) {
+            val accepted = dispatchGesture(builder.build(), null, null)
+            lastGestureError = if (accepted) null else "Android rejected gesture on display #$displayId"
+            accepted
+        } catch (error: RuntimeException) {
+            lastGestureError = error.message ?: error.javaClass.simpleName
             false
         }
     }
@@ -86,6 +90,10 @@ class GlobalShortcutService : AccessibilityService() {
     companion object {
         @Volatile
         var instance: GlobalShortcutService? = null
+            private set
+
+        @Volatile
+        var lastGestureError: String? = null
             private set
 
         val isConnected: Boolean
