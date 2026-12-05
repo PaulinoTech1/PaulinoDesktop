@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -44,14 +45,22 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun FilesDialog(
     folderName: String?,
+    activeFolderUri: String?,
+    pinnedFolders: List<PinnedFolder>,
     crumbs: List<FolderCrumb>,
     entries: List<FolderEntry>,
     truncated: Boolean,
     loading: Boolean,
     onChooseFolder: () -> Unit,
+    onSwitchFolder: (PinnedFolder) -> Unit,
+    onRemovePinnedFolder: (PinnedFolder) -> Unit,
     onNavigateCrumb: (Int) -> Unit,
     onGoUp: () -> Unit,
     onOpenEntry: (FolderEntry) -> Unit,
+    onPreviewFile: (FolderEntry) -> Unit,
+    onEditTextFile: (FolderEntry) -> Unit,
+    onRenameEntry: (FolderEntry, String) -> Unit,
+    onDeleteEntry: (FolderEntry) -> Unit,
     onShareFile: (FolderEntry) -> Unit,
     onOpenInSystem: () -> Unit,
     onCreateFolder: (String) -> Unit,
@@ -62,11 +71,14 @@ internal fun FilesDialog(
     var sort by remember { mutableStateOf(FileSort.NAME) }
     var newFolderOpen by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
+    var renamingEntry by remember { mutableStateOf<FolderEntry?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
+    var deletingEntry by remember { mutableStateOf<FolderEntry?>(null) }
     val shown = remember(entries, query, sort) { FileFormatting.filter(entries, query, sort) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f).widthIn(max = 920.dp).desktopPointer(),
+            modifier = Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.9f).widthIn(max = 980.dp).desktopPointer(),
             shape = MaterialTheme.shapes.medium,
             tonalElevation = 8.dp
         ) {
@@ -85,6 +97,45 @@ internal fun FilesDialog(
                     }
                 }
 
+                // Multi-folder pinned sidebar strip
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(pinnedFolders, key = { it.uri }) { pinned ->
+                            val isActive = pinned.uri == activeFolderUri
+                            if (isActive) {
+                                Button(onClick = { onSwitchFolder(pinned) }) {
+                                    Text(pinned.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            } else {
+                                OutlinedButton(onClick = { onSwitchFolder(pinned) }) {
+                                    Text(pinned.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        if (pinnedFolders.size < PinnedFoldersPolicy.LIMIT) {
+                            item(key = "add-folder") {
+                                OutlinedButton(onClick = onChooseFolder) {
+                                    Text("+ Add folder", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                    }
+                    val currentPinned = pinnedFolders.firstOrNull { it.uri == activeFolderUri }
+                    if (currentPinned != null && pinnedFolders.size > 1) {
+                        TextButton(onClick = { onRemovePinnedFolder(currentPinned) }) {
+                            Text("Unpin")
+                        }
+                    }
+                }
+
                 if (folderName == null) {
                     Column(
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 24.dp),
@@ -92,13 +143,12 @@ internal fun FilesDialog(
                     ) {
                         Text("No folder connected yet.", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Choose a folder on this phone (such as Documents or Downloads) to browse subfolders, open files, share them, and save notes here.",
+                            "Pin up to ${PinnedFoldersPolicy.LIMIT} folders on this phone (such as Documents, Downloads, or School) to browse subfolders, preview PDFs/images/text, rename, delete, share, and save Notes.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(onClick = onChooseFolder) { Text("Choose a folder") }
                     }
                 } else {
-                    // Breadcrumb navigation bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -136,7 +186,7 @@ internal fun FilesDialog(
                             Text(if (newFolderOpen) "Cancel folder" else "New folder", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(onClick = onOpenInSystem) { Text("System Files", maxLines = 1, softWrap = false) }
-                        OutlinedButton(onClick = onChooseFolder) { Text("Change folder", maxLines = 1, softWrap = false) }
+                        OutlinedButton(onClick = onChooseFolder) { Text("Add / change folder", maxLines = 1, softWrap = false) }
                     }
 
                     if (newFolderOpen) {
@@ -163,6 +213,52 @@ internal fun FilesDialog(
                                 },
                                 enabled = newFolderName.isNotBlank()
                             ) { Text("Create") }
+                        }
+                    }
+
+                    renamingEntry?.let { target ->
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = renameDraft,
+                                    onValueChange = { renameDraft = it },
+                                    label = { Text("Rename ${target.name}") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        val clean = renameDraft.trim()
+                                        if (clean.isNotEmpty() && clean != target.name) onRenameEntry(target, clean)
+                                        renamingEntry = null
+                                    },
+                                    enabled = renameDraft.isNotBlank()
+                                ) { Text("Save") }
+                                OutlinedButton(onClick = { renamingEntry = null }) { Text("Cancel") }
+                            }
+                        }
+                    }
+
+                    deletingEntry?.let { target ->
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Permanently delete \"${target.name}\"?",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(onClick = { onDeleteEntry(target); deletingEntry = null }) { Text("Delete") }
+                                OutlinedButton(onClick = { deletingEntry = null }) { Text("Cancel") }
+                            }
                         }
                     }
 
@@ -202,6 +298,17 @@ internal fun FilesDialog(
                             FileBrowserRow(
                                 entry = entry,
                                 onOpen = { onOpenEntry(entry) },
+                                onPreview = { onPreviewFile(entry) },
+                                onEdit = { onEditTextFile(entry) },
+                                onRename = {
+                                    deletingEntry = null
+                                    renamingEntry = entry
+                                    renameDraft = entry.name
+                                },
+                                onDelete = {
+                                    renamingEntry = null
+                                    deletingEntry = entry
+                                },
                                 onShare = { onShareFile(entry) }
                             )
                         }
@@ -224,11 +331,16 @@ internal fun FilesDialog(
 private fun FileBrowserRow(
     entry: FolderEntry,
     onOpen: () -> Unit,
+    onPreview: () -> Unit,
+    onEdit: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
     onShare: () -> Unit
 ) {
     val interaction = remember(entry.uri) { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val badge = remember(entry.name, entry.folder, entry.mimeType) { FileFormatting.badge(entry) }
+    val previewKind = remember(entry.name, entry.folder, entry.mimeType) { FileFormatting.previewKind(entry) }
     val sizeText = remember(entry.sizeBytes, entry.folder) { if (entry.folder) "Folder" else FileFormatting.size(entry.sizeBytes) ?: "File" }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -239,9 +351,12 @@ private fun FileBrowserRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
+                .clickable(interactionSource = interaction, indication = null) {
+                    if (!entry.folder && previewKind != FileFormatting.PreviewKind.NONE) onPreview()
+                    else onOpen()
+                }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -272,6 +387,13 @@ private fun FileBrowserRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (!entry.folder && previewKind == FileFormatting.PreviewKind.TEXT) {
+                TextButton(onClick = onEdit) { Text("Edit") }
+            } else if (!entry.folder && previewKind != FileFormatting.PreviewKind.NONE) {
+                TextButton(onClick = onPreview) { Text("View") }
+            }
+            TextButton(onClick = onRename) { Text("Rename") }
+            TextButton(onClick = onDelete) { Text("Delete") }
             if (!entry.folder) {
                 TextButton(onClick = onShare) { Text("Share") }
             }

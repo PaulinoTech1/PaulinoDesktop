@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var scratchpadRepository: ScratchpadRepository
     private lateinit var webShortcutRepository: WebShortcutRepository
     private lateinit var pinnedSnippetsRepository: PinnedSnippetsRepository
+    private lateinit var pinnedFoldersRepository: PinnedFoldersRepository
     private var apps by mutableStateOf<List<LaunchableApp>>(emptyList())
     private var favoriteKeys by mutableStateOf<List<String>>(emptyList())
     private var recentKeys by mutableStateOf<List<String>>(emptyList())
@@ -103,18 +104,24 @@ class MainActivity : ComponentActivity() {
     private var settingsOpen by mutableStateOf(false)
     private var filesOpen by mutableStateOf(false)
     private var filesLoading by mutableStateOf(false)
+    private var pinnedFolders by mutableStateOf<List<PinnedFolder>>(emptyList())
     private var folderCrumbs by mutableStateOf<List<FolderCrumb>>(emptyList())
     private var browserFiles by mutableStateOf<List<FolderEntry>>(emptyList())
     private var browserTruncated by mutableStateOf(false)
+    private var previewEntry by mutableStateOf<FolderEntry?>(null)
     private var notesOpen by mutableStateOf(false)
     private var scratchNotes by mutableStateOf(listOf(ScratchpadPolicy.defaultNote))
     private var selectedNoteId by mutableStateOf<String?>(null)
+    private var linkedFileUri by mutableStateOf<String?>(null)
+    private var linkedFileName by mutableStateOf<String?>(null)
+    private var linkedFileBody by mutableStateOf<String?>(null)
     private var webShortcutsOpen by mutableStateOf(false)
     private var webShortcuts by mutableStateOf<List<WebShortcut>>(emptyList())
     private var clipboardOpen by mutableStateOf(false)
     private var pinnedSnippets by mutableStateOf<List<String>>(emptyList())
     private var setupGuideOpen by mutableStateOf(false)
     private var setupDismissed by mutableStateOf(false)
+    private var helpOpen by mutableStateOf(false)
     private var themeMode by mutableStateOf(ThemeMode.DARK)
     private var wallpaper by mutableStateOf(DesktopWallpaper.AUBERGINE)
     private var accessOfferOpen by mutableStateOf(false)
@@ -210,6 +217,7 @@ class MainActivity : ComponentActivity() {
         scope.launch {
             try {
                 sessionStore.setFolder(uri.toString(), name)
+                pinnedFoldersRepository.add(uri.toString(), name)
             } catch (error: RuntimeException) {
                 message = "Could not save the folder: ${error.message ?: error.javaClass.simpleName}"
             }
@@ -245,6 +253,7 @@ class MainActivity : ComponentActivity() {
     private val stableManageWebShortcuts: () -> Unit = { webShortcutsOpen = true }
     private val stableOpenClipboard: () -> Unit = { clipboardOpen = true }
     private val stableOpenSetupGuide: () -> Unit = { setupGuideOpen = true }
+    private val stableOpenHelp: () -> Unit = { helpOpen = true }
     private val stableToggleTheme: () -> Unit = { toggleThemeMode() }
     private val stableToggleMirroring: () -> Unit = { saveScreenMirroring(!screenMirroring) }
     private val stableWifi: () -> Unit = { openSettingsPanel(Settings.ACTION_WIFI_SETTINGS) }
@@ -297,6 +306,12 @@ class MainActivity : ComponentActivity() {
         scratchpadRepository = ScratchpadRepository(applicationContext)
         webShortcutRepository = WebShortcutRepository(applicationContext)
         pinnedSnippetsRepository = PinnedSnippetsRepository(applicationContext)
+        pinnedFoldersRepository = PinnedFoldersRepository(applicationContext)
+        scope.launch {
+            try {
+                pinnedFoldersRepository.folders.collect { pinnedFolders = it }
+            } catch (_: RuntimeException) { }
+        }
         scope.launch {
             try {
                 scratchpadRepository.notes.collect { list ->
@@ -553,7 +568,8 @@ class MainActivity : ComponentActivity() {
                         pinnedSnippetsCount = pinnedSnippets.size,
                         setupStatus = setupStatus,
                         showSetupCard = !setupDismissed,
-                        onOpenSetupGuide = stableOpenSetupGuide
+                        onOpenSetupGuide = stableOpenSetupGuide,
+                        onOpenHelp = stableOpenHelp
                     )
                     if (switcherOpen) {
                         val sessionApps = remember(apps, SessionApps.keys) { sessionApps() }
@@ -607,6 +623,7 @@ class MainActivity : ComponentActivity() {
                         selectedId = selectedWorkspaceId,
                         onSelect = { selectedWorkspaceId = it },
                         apps = apps,
+                        webShortcuts = webShortcuts,
                         onCreate = ::createWorkspace,
                         onDuplicate = ::duplicateWorkspace,
                         onRename = { profile, name -> editWorkspaces { profiles ->
@@ -696,21 +713,46 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (filesOpen) {
+                    val effectivePinned = remember(pinnedFolders, folderUri, folderName) {
+                        val currentUri = folderUri
+                        if (currentUri != null && pinnedFolders.none { it.uri == currentUri }) {
+                            PinnedFoldersPolicy.addOrUpdate(pinnedFolders, currentUri, folderName ?: "Folder")
+                        } else {
+                            pinnedFolders
+                        }
+                    }
                     FilesDialog(
                         folderName = folderName,
+                        activeFolderUri = folderUri,
+                        pinnedFolders = effectivePinned,
                         crumbs = folderCrumbs,
                         entries = browserFiles,
                         truncated = browserTruncated,
                         loading = filesLoading,
                         onChooseFolder = { folderPicker.launch(null) },
+                        onSwitchFolder = ::switchPinnedFolder,
+                        onRemovePinnedFolder = ::removePinnedFolder,
                         onNavigateCrumb = ::navigateFolderCrumb,
                         onGoUp = ::goUpFolder,
                         onOpenEntry = ::openEntryInBrowser,
+                        onPreviewFile = { previewEntry = it },
+                        onEditTextFile = ::openFileInNotes,
+                        onRenameEntry = ::renameFileEntry,
+                        onDeleteEntry = ::deleteFileEntry,
                         onShareFile = ::shareFile,
                         onOpenInSystem = ::openCurrentFolderInSystem,
                         onCreateFolder = ::createSubfolder,
                         onRefresh = ::refreshBrowserFolder,
                         onClose = { filesOpen = false }
+                    )
+                }
+                previewEntry?.let { entry ->
+                    FileViewerDialog(
+                        entry = entry,
+                        onEditText = ::openFileInNotes,
+                        onOpenExternal = ::openFile,
+                        onShare = ::shareFile,
+                        onClose = { previewEntry = null }
                     )
                 }
                 if (notesOpen) {
@@ -719,13 +761,19 @@ class MainActivity : ComponentActivity() {
                         selectedId = selectedNoteId,
                         hasFolder = folderUri != null,
                         folderName = folderName,
-                        onSelect = { selectedNoteId = it },
-                        onCreate = ::createNote,
+                        linkedFileName = linkedFileName,
+                        linkedFileBody = linkedFileBody,
+                        onSaveLinkedFile = ::saveLinkedFile,
+                        onCloseLinkedFile = ::clearLinkedFile,
+                        onSelect = { clearLinkedFile(); selectedNoteId = it },
+                        onCreate = { clearLinkedFile(); createNote() },
                         onSave = ::saveNote,
                         onDelete = ::deleteNote,
                         onCopy = { useClip(it) },
                         onShare = ::shareNoteText,
                         onExportToFolder = ::exportNoteToFolder,
+                        onExportPdfToFolder = ::exportNotePdfToFolder,
+                        onPrintPdf = ::printNotePdf,
                         onClose = { notesOpen = false }
                     )
                 }
@@ -763,6 +811,8 @@ class MainActivity : ComponentActivity() {
                     )
                     SetupGuideDialog(
                         status = status,
+                        sessionOn = sessionOn,
+                        onToggleSession = { setSession(!sessionOn) },
                         onBluetooth = stableBluetooth,
                         onDisplaySettings = stableDisplaySettings,
                         onToggleMirroring = stableToggleMirroring,
@@ -771,6 +821,12 @@ class MainActivity : ComponentActivity() {
                         onOpenWorkspaces = stableEditWorkspaces,
                         onDismissBannerForever = ::dismissSetupBanner,
                         onClose = { setupGuideOpen = false }
+                    )
+                }
+                if (helpOpen) {
+                    HelpDialog(
+                        onOpenSetupGuide = { setupGuideOpen = true },
+                        onClose = { helpOpen = false }
                     )
                 }
                 menuApp?.let { app ->
@@ -830,6 +886,8 @@ class MainActivity : ComponentActivity() {
                 when {
                     paletteOpen -> paletteOpen = false
                     menuApp != null -> menuApp = null
+                    previewEntry != null -> previewEntry = null
+                    helpOpen -> helpOpen = false
                     filesOpen -> filesOpen = false
                     notesOpen -> notesOpen = false
                     webShortcutsOpen -> webShortcutsOpen = false
@@ -839,6 +897,14 @@ class MainActivity : ComponentActivity() {
                     settingsOpen -> settingsOpen = false
                     else -> toggleOverview()
                 }
+                return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_F1 && !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed) {
+                helpOpen = !helpOpen
+                return true
+            }
+            if (event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed && event.keyCode == KeyEvent.KEYCODE_SLASH) {
+                helpOpen = !helpOpen
                 return true
             }
             if (event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_SPACE) {
@@ -913,7 +979,7 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
             }
-            if (workspaceOpen || settingsOpen || filesOpen || notesOpen || webShortcutsOpen || clipboardOpen || setupGuideOpen) return super.dispatchKeyEvent(event)
+            if (workspaceOpen || settingsOpen || filesOpen || notesOpen || webShortcutsOpen || clipboardOpen || setupGuideOpen || previewEntry != null || helpOpen) return super.dispatchKeyEvent(event)
             val visible = visibleApps()
             val desktopHome = ShellMode.showDesktop(wideLayout, overviewOpen, query)
             when (event.keyCode) {
@@ -1400,6 +1466,14 @@ class MainActivity : ComponentActivity() {
                 updatePaletteQuery("")
                 source.removeExtra("session")
             }
+            "files" -> {
+                openFilesBrowser()
+                source.removeExtra("session")
+            }
+            "notes" -> {
+                notesOpen = true
+                source.removeExtra("session")
+            }
             "workspace" -> {
                 pendingWorkspace = source.getIntExtra(SessionActions.EXTRA_INDEX, 0)
                 source.removeExtra("session")
@@ -1620,6 +1694,139 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun switchPinnedFolder(folder: PinnedFolder) {
+        scope.launch {
+            try {
+                folderCrumbs = emptyList()
+                sessionStore.setFolder(folder.uri, folder.name)
+            } catch (_: RuntimeException) {
+                message = "Could not switch to ${folder.name}."
+            }
+        }
+    }
+
+    private fun removePinnedFolder(folder: PinnedFolder) {
+        scope.launch {
+            try {
+                pinnedFoldersRepository.remove(folder.uri)
+                val remaining = pinnedFolders.filterNot { it.uri == folder.uri }
+                if (folderUri == folder.uri) {
+                    val next = remaining.firstOrNull()
+                    folderCrumbs = emptyList()
+                    sessionStore.setFolder(next?.uri, next?.name)
+                }
+            } catch (_: RuntimeException) {
+                message = "Could not unpin ${folder.name}."
+            }
+        }
+    }
+
+    private fun renameFileEntry(entry: FolderEntry, newName: String) {
+        scope.launch {
+            try {
+                val renamed = withContext(Dispatchers.IO) { FolderListing.rename(applicationContext, entry.uri, newName) }
+                if (renamed != null) {
+                    message = "Renamed to $newName."
+                    refreshBrowserFolder()
+                } else {
+                    message = "Could not rename ${entry.name}."
+                }
+            } catch (_: Exception) {
+                message = "Could not rename ${entry.name}. Re-choose the folder to allow writing."
+            }
+        }
+    }
+
+    private fun deleteFileEntry(entry: FolderEntry) {
+        scope.launch {
+            try {
+                val deleted = withContext(Dispatchers.IO) { FolderListing.delete(applicationContext, entry.uri) }
+                if (deleted) {
+                    message = "Deleted ${entry.name}."
+                    refreshBrowserFolder()
+                } else {
+                    message = "Could not delete ${entry.name}."
+                }
+            } catch (_: Exception) {
+                message = "Could not delete ${entry.name}. Re-choose the folder to allow writing."
+            }
+        }
+    }
+
+    private fun openFileInNotes(entry: FolderEntry) {
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { FolderListing.readText(applicationContext, entry.uri) }
+                if (result == null) {
+                    message = "Could not open ${entry.name}."
+                    return@launch
+                }
+                linkedFileUri = entry.uri
+                linkedFileName = entry.name
+                linkedFileBody = result.first.take(ScratchpadPolicy.MAX_BODY_CHARS)
+                filesOpen = false
+                previewEntry = null
+                notesOpen = true
+            } catch (_: Exception) {
+                message = "Could not read ${entry.name}."
+            }
+        }
+    }
+
+    private fun saveLinkedFile(content: String) {
+        val uri = linkedFileUri ?: return
+        val name = linkedFileName ?: "file"
+        scope.launch {
+            try {
+                val ok = withContext(Dispatchers.IO) { FolderListing.writeText(applicationContext, uri, content) }
+                if (ok) {
+                    linkedFileBody = content
+                    message = "Saved $name."
+                    reloadFiles()
+                } else {
+                    message = "Could not save $name."
+                }
+            } catch (_: Exception) {
+                message = "Could not save $name. Re-choose the folder to allow writing."
+            }
+        }
+    }
+
+    private fun clearLinkedFile() {
+        linkedFileUri = null
+        linkedFileName = null
+        linkedFileBody = null
+    }
+
+    private fun exportNotePdfToFolder(title: String, body: String) {
+        val uri = folderUri ?: return
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    DocumentPdf.exportToFolder(applicationContext, uri, title, body)
+                }
+                if (saved != null) {
+                    message = "Saved ${saved.name} to ${folderName ?: "folder"}."
+                    reloadFiles()
+                } else {
+                    message = "Could not export PDF."
+                }
+            } catch (_: Exception) {
+                message = "Could not save PDF. Re-choose the folder to allow writing."
+            }
+        }
+    }
+
+    private fun printNotePdf(title: String, body: String) {
+        try {
+            if (!DocumentPdf.print(this, title, body)) {
+                message = "Print service is not available on this device."
+            }
+        } catch (_: RuntimeException) {
+            message = "Could not open print dialog."
+        }
+    }
+
     private fun shareFile(entry: FolderEntry) {
         if (entry.folder) return
         val uri = Uri.parse(entry.uri)
@@ -1818,14 +2025,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openWebShortcut(shortcut: WebShortcut) {
+        if (!openWebShortcutResult(shortcut)) {
+            message = "No browser could open ${shortcut.title}."
+        }
+    }
+
+    private fun openWebShortcutResult(shortcut: WebShortcut): Boolean {
         val options = if (targetIsExternal()) ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId()).toBundle() else null
         val browse = Intent(Intent.ACTION_VIEW, Uri.parse(shortcut.url))
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
+        return try {
             startActivity(browse, options)
+            true
         } catch (_: RuntimeException) {
-            message = "No browser could open ${shortcut.title}."
+            false
         }
     }
 
@@ -2213,6 +2427,7 @@ class MainActivity : ComponentActivity() {
             PaletteResult("clipboard", "Clipboard & snippets", "Ctrl+Shift+V") { clipboardOpen = true },
             PaletteResult("webapps", "Manage web apps", "Command") { webShortcutsOpen = true },
             PaletteResult("setup", "Laptop setup guide", "Setup") { setupGuideOpen = true },
+            PaletteResult("help", "Help & shortcuts", "F1") { helpOpen = true },
             PaletteResult("refresh", "Refresh applications", "Command") { refresh() },
             PaletteResult("desktop", "Show desktop", "Command") {
                 this.query = ""
@@ -2409,6 +2624,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val byKey = apps.associateBy { it.key }
+        val webById = webShortcuts.associateBy { it.id }
         val tiles = displayTiles(profile.appKeys.size)
         message = "Opening ${profile.name}…"
         workspaceLaunchJob = scope.launch {
@@ -2417,19 +2633,30 @@ class MainActivity : ComponentActivity() {
             val rejected = mutableListOf<String>()
             var started = 0
             profile.appKeys.forEachIndexed { index, key ->
-                val app = byKey[key]
-                if (app == null) failed += "unavailable app"
-                else when (val outcome = openApp(app, tiles.getOrNull(index))) {
-                    is OpenResult.Here -> started++
-                    is OpenResult.BoundsRejected -> {
-                        started++
-                        rejected += app.label
+                val webId = WorkspaceItems.webId(key)
+                if (webId != null) {
+                    val shortcut = webById[webId]
+                    if (shortcut == null) {
+                        failed += "removed web app"
+                    } else {
+                        val ok = openWebShortcutResult(shortcut)
+                        if (ok) started++ else failed += shortcut.title
                     }
-                    is OpenResult.OtherDisplay -> {
-                        started++
-                        onPhone += app.label
+                } else {
+                    val app = byKey[key]
+                    if (app == null) failed += "unavailable app"
+                    else when (val outcome = openApp(app, tiles.getOrNull(index))) {
+                        is OpenResult.Here -> started++
+                        is OpenResult.BoundsRejected -> {
+                            started++
+                            rejected += app.label
+                        }
+                        is OpenResult.OtherDisplay -> {
+                            started++
+                            onPhone += app.label
+                        }
+                        is OpenResult.Failed -> failed += app.label
                     }
-                    is OpenResult.Failed -> failed += app.label
                 }
                 if (index < profile.appKeys.lastIndex) delay(400)
             }

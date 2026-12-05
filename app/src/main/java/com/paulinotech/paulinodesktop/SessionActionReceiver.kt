@@ -10,6 +10,8 @@ class SessionActionReceiver : BroadcastReceiver() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         when (intent.action) {
             SessionActions.COMMANDS -> launch.putExtra("session", "commands")
+            SessionActions.FILES -> launch.putExtra("session", "files")
+            SessionActions.NOTES -> launch.putExtra("session", "notes")
             SessionActions.WORKSPACE -> launch
                 .putExtra("session", "workspace")
                 .putExtra(SessionActions.EXTRA_INDEX, intent.getIntExtra(SessionActions.EXTRA_INDEX, 0))

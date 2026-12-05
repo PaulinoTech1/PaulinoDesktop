@@ -27,6 +27,8 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun SetupGuideDialog(
     status: LaptopSetupStatus,
+    sessionOn: Boolean = false,
+    onToggleSession: () -> Unit = {},
     onBluetooth: () -> Unit,
     onDisplaySettings: () -> Unit,
     onToggleMirroring: () -> Unit,
@@ -124,10 +126,21 @@ internal fun SetupGuideDialog(
                         detail = if (status.workspacesReady) {
                             "${status.populatedWorkspaceCount} workspace(s) ready. Launch them with Ctrl+1, Ctrl+2, or Ctrl+3."
                         } else {
-                            "Group apps for Study, Writing, or Job Search. Open Workspaces and tap a template to auto-fill with apps already on this phone."
+                            "Group apps and pinned Web Apps for Study, Writing, or Job Search. Open Workspaces and tap a template to auto-fill with apps already on this phone."
                         },
                         actions = {
                             Button(onClick = { onClose(); onOpenWorkspaces() }) { Text("Open Workspaces") }
+                        }
+                    )
+
+                    SetupStepCard(
+                        done = sessionOn,
+                        title = "Tip: Quick switcher from any app",
+                        detail = "On a phone or mirrored TV, turn on the Session notification so Commands, Files, and Notes stay 1 tap away in the notification shade while using Chrome or Docs.",
+                        actions = {
+                            OutlinedButton(onClick = onToggleSession) {
+                                Text(if (sessionOn) "Session notification: On" else "Turn on Session notification")
+                            }
                         }
                     )
                 }

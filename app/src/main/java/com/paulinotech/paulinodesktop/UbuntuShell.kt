@@ -3,6 +3,7 @@ package com.paulinotech.paulinodesktop
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -53,6 +54,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -172,7 +174,8 @@ fun UbuntuDesktop(
     pinnedSnippetsCount: Int = 0,
     setupStatus: LaptopSetupStatus? = null,
     showSetupCard: Boolean = false,
-    onOpenSetupGuide: () -> Unit = {}
+    onOpenSetupGuide: () -> Unit = {},
+    onOpenHelp: () -> Unit = {}
 ) {
     val desktop = ShellMode.showDesktop(wide, overviewOpen, query)
     val overview = wide && !desktop
@@ -196,6 +199,7 @@ fun UbuntuDesktop(
                 onManageWebShortcuts = onManageWebShortcuts,
                 onOpenClipboard = onOpenClipboard,
                 onOpenSetupGuide = onOpenSetupGuide,
+                onOpenHelp = onOpenHelp,
                 onToggleTheme = onToggleTheme,
                 onToggleMirroring = onToggleMirroring,
                 onWifi = onWifi,
@@ -307,6 +311,7 @@ private fun UbuntuTopBar(
     onManageWebShortcuts: () -> Unit,
     onOpenClipboard: () -> Unit,
     onOpenSetupGuide: () -> Unit,
+    onOpenHelp: () -> Unit,
     onToggleTheme: () -> Unit,
     onToggleMirroring: () -> Unit,
     onWifi: () -> Unit,
@@ -460,15 +465,27 @@ private fun UbuntuTopBar(
                         ControlTile("Setup guide", false, Modifier.weight(1f)) { menuOpen = false; onOpenSetupGuide() }
                         ControlTile("Settings", false, Modifier.weight(1f)) { menuOpen = false; onSettings() }
                     }
-                    Text(
-                        "Refresh applications",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = readableAccent(),
-                        modifier = Modifier
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable { menuOpen = false; onRefresh() }
-                            .padding(vertical = 2.dp)
-                    )
+                    MediaVolumeRow()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Refresh applications",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = readableAccent(),
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { menuOpen = false; onRefresh() }
+                                .padding(vertical = 2.dp)
+                        )
+                        Text(
+                            "Help (F1)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = readableAccent(),
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { menuOpen = false; onOpenHelp() }
+                                .padding(vertical = 2.dp)
+                        )
+                    }
                     if (clips.isNotEmpty()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Clipboard", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -534,6 +551,36 @@ private fun UbuntuTopBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MediaVolumeRow() {
+    val context = LocalContext.current
+    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
+    val maxVolume = remember(audio) { (audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1) }
+    var level by remember(audio) {
+        mutableStateOf(audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0)
+    }
+    val pct = ((level * 100f) / maxVolume).toInt().coerceIn(0, 100)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Media volume", style = MaterialTheme.typography.labelMedium)
+            Text("$pct%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = level.toFloat(),
+            onValueChange = { next ->
+                val target = next.toInt().coerceIn(0, maxVolume)
+                level = target
+                try {
+                    audio?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                } catch (_: SecurityException) {
+                    // Do Not Disturb policies on some phones may block programmatic volume changes.
+                }
+            },
+            valueRange = 0f..maxVolume.toFloat()
+        )
     }
 }
 

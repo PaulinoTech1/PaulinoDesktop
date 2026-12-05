@@ -34,6 +34,7 @@ fun WorkspaceDialog(
     selectedId: String?,
     onSelect: (String) -> Unit,
     apps: List<LaunchableApp>,
+    webShortcuts: List<WebShortcut> = emptyList(),
     onCreate: () -> Unit,
     onDuplicate: (WorkspaceProfile) -> Unit,
     onRename: (WorkspaceProfile, String) -> Unit,
@@ -51,8 +52,16 @@ fun WorkspaceDialog(
     var appQuery by remember { mutableStateOf("") }
     var nameDraft by remember(profile?.id) { mutableStateOf(profile?.name.orEmpty()) }
     val byKey = apps.associateBy { it.key }
+    val webById = webShortcuts.associateBy { it.id }
+    val includedKeys = (profile?.appKeys ?: emptyList()).toSet()
+    val webCandidates = AppSearch.filter(
+        webShortcuts.filterNot { WorkspaceItems.webKey(it.id) in includedKeys },
+        appQuery,
+        { it.title },
+        { WebShortcutPolicy.hostLabel(it.url) }
+    )
     val candidates = AppSearch.filter(
-        apps.filterNot { it.key in (profile?.appKeys ?: emptyList()) },
+        apps.filterNot { it.key in includedKeys },
         appQuery, { it.label }, { it.component.packageName }
     ).take(40)
 
@@ -107,15 +116,18 @@ fun WorkspaceDialog(
                             else OutlinedButton(onClick = { onAssignShortcut(index + 1, profile.id) }) { Text(label, maxLines = 1, softWrap = false) }
                         }
                     }
-                    Text("Applications in workspace", style = MaterialTheme.typography.titleMedium)
+                    Text("Apps & Web apps in workspace", style = MaterialTheme.typography.titleMedium)
                     profile.appKeys.forEachIndexed { index, key ->
+                        val itemLabel = WorkspaceItems.webId(key)?.let { webId ->
+                            webById[webId]?.let { "${it.title} (Web app)" } ?: "Removed web app"
+                        } ?: byKey[key]?.label ?: "Unavailable app"
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                byKey[key]?.label ?: "Unavailable app",
+                                itemLabel,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -128,11 +140,17 @@ fun WorkspaceDialog(
                     OutlinedTextField(
                         value = appQuery,
                         onValueChange = { appQuery = it },
-                        label = { Text("Find app to add") },
+                        label = { Text("Find app or web app to add") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     LazyColumn {
+                        items(webCandidates, key = { "web:${it.id}" }) { shortcut ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${shortcut.title} · Web app", modifier = Modifier.weight(1f).padding(vertical = 12.dp))
+                                OutlinedButton(onClick = { onAdd(profile, WorkspaceItems.webKey(shortcut.id)) }) { Text("Add") }
+                            }
+                        }
                         items(candidates, key = { it.key }) { app ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(app.label, modifier = Modifier.weight(1f).padding(vertical = 12.dp))

@@ -33,3 +33,17 @@ object WorkspaceCodec {
         WorkspaceProfile("productivity", "Productivity", emptyList())
     )
 }
+
+/**
+ * Workspaces can contain both Android app keys and pinned Web App entries ("web:<shortcutId>").
+ * Encoding them as prefixed strings keeps WorkspaceCodec 100% backward compatible.
+ */
+internal object WorkspaceItems {
+    const val WEB_PREFIX = "web:"
+
+    fun webKey(shortcutId: String): String = "$WEB_PREFIX$shortcutId"
+
+    fun isWebKey(key: String): Boolean = key.startsWith(WEB_PREFIX) && key.length > WEB_PREFIX.length
+
+    fun webId(key: String): String? = if (isWebKey(key)) key.removePrefix(WEB_PREFIX) else null
+}

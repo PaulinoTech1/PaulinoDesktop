@@ -53,6 +53,7 @@ internal object ShellMode {
         "Ctrl+Shift+V" to "Clipboard & pinned snippets",
         "Ctrl+F" to "Search applications",
         "Ctrl+," to "Open Settings",
+        "F1 or Ctrl+/" to "Offline help & keyboard shortcuts",
         "Ctrl+Shift+W" to "Workspaces",
         "Ctrl+1, Ctrl+2, or Ctrl+3" to "Open the assigned workspace",
         "Ctrl+Tab" to "Switch to an app opened this session. Hold Ctrl, press Tab to move, release to switch",

@@ -27,6 +27,25 @@ enum class FileSort(val label: String) {
 }
 
 internal object FileFormatting {
+    private val textExtensions = setOf("txt", "md", "markdown", "csv", "json", "xml", "log", "ini", "yaml", "yml", "kt", "java", "py", "js", "ts", "html", "css")
+    private val imageExtensions = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+
+    enum class PreviewKind { PDF, IMAGE, TEXT, NONE }
+
+    fun previewKind(entry: FolderEntry): PreviewKind {
+        if (entry.folder) return PreviewKind.NONE
+        val ext = entry.name.substringAfterLast('.', "").lowercase(Locale.US)
+        val mime = entry.mimeType.lowercase(Locale.US)
+        return when {
+            ext == "pdf" || mime == "application/pdf" -> PreviewKind.PDF
+            ext in imageExtensions || mime.startsWith("image/") -> PreviewKind.IMAGE
+            ext in textExtensions || mime.startsWith("text/") || mime == "application/json" -> PreviewKind.TEXT
+            else -> PreviewKind.NONE
+        }
+    }
+
+    fun isEditableText(entry: FolderEntry): Boolean = previewKind(entry) == PreviewKind.TEXT
+
     fun size(bytes: Long): String? {
         if (bytes < 0L) return null
         return when {
@@ -166,5 +185,43 @@ internal object FolderListing {
             lastModified = System.currentTimeMillis(),
             mimeType = "text/plain"
         )
+    }
+
+    /** Renames a file or folder inside a writable SAF tree. Returns the new URI string if renamed. */
+    fun rename(context: Context, entryUri: String, newName: String): String? {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return null
+        val updated = DocumentsContract.renameDocument(context.contentResolver, Uri.parse(entryUri), clean)
+        return updated?.toString()
+    }
+
+    /** Permanently deletes a file or folder inside a writable SAF tree. */
+    fun delete(context: Context, entryUri: String): Boolean =
+        DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(entryUri))
+
+    /** Reads up to [maxBytes] of a UTF-8 text file safely without blowing up RAM on budget phones. */
+    fun readText(context: Context, entryUri: String, maxBytes: Int = 256 * 1024): Pair<String, Boolean>? {
+        val stream = context.contentResolver.openInputStream(Uri.parse(entryUri)) ?: return null
+        stream.use { input ->
+            val buffer = ByteArray(maxBytes + 1)
+            var total = 0
+            while (total < buffer.size) {
+                val read = input.read(buffer, total, buffer.size - total)
+                if (read <= 0) break
+                total += read
+            }
+            val truncated = total > maxBytes
+            val length = if (truncated) maxBytes else total
+            return String(buffer, 0, length, Charsets.UTF_8) to truncated
+        }
+    }
+
+    /** Overwrites an existing writable SAF text document with UTF-8 [content]. */
+    fun writeText(context: Context, entryUri: String, content: String): Boolean {
+        val stream = context.contentResolver.openOutputStream(Uri.parse(entryUri), "wt") ?: return false
+        stream.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+        }
+        return true
     }
 }

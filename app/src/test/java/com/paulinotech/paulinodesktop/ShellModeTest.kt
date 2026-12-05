@@ -47,12 +47,13 @@ class ShellModeTest {
         assertTrue(keys.contains("Ctrl+Shift+V"))
         assertTrue(keys.contains("Ctrl+F"))
         assertTrue(keys.contains("Ctrl+,"))
+        assertTrue(keys.contains("F1 or Ctrl+/"))
         assertTrue(keys.contains("Ctrl+Shift+W"))
         assertTrue(keys.contains("Ctrl+1, Ctrl+2, or Ctrl+3"))
         assertTrue(keys.contains("Esc"))
         assertTrue(keys.contains("Ctrl+Tab"))
         assertTrue(keys.contains("Shift+Enter"))
-        assertEquals(13, keys.size)
+        assertEquals(14, keys.size)
     }
 
     @Test fun defaultWorkspacesKeepTheirKeys() {

@@ -39,4 +39,21 @@ class FileBrowserTest {
         assertEquals(left.top, right.top)
         assertEquals(left.bottom, right.bottom)
     }
+
+    @Test fun classifiesPreviewKindsAndMixedWorkspaces() {
+        assertEquals(FileFormatting.PreviewKind.PDF, FileFormatting.previewKind(FolderEntry("book.pdf", "u1")))
+        assertEquals(FileFormatting.PreviewKind.IMAGE, FileFormatting.previewKind(FolderEntry("photo.JPG", "u2")))
+        assertEquals(FileFormatting.PreviewKind.TEXT, FileFormatting.previewKind(FolderEntry("notes.md", "u3")))
+        assertEquals(FileFormatting.PreviewKind.NONE, FileFormatting.previewKind(FolderEntry("archive.zip", "u4")))
+        assertEquals(FileFormatting.PreviewKind.NONE, FileFormatting.previewKind(FolderEntry("Folder", "u5", folder = true)))
+        assertTrue(FileFormatting.isEditableText(FolderEntry("essay.txt", "u6")))
+
+        val key = WorkspaceItems.webKey("preset-docs")
+        assertTrue(WorkspaceItems.isWebKey(key))
+        assertEquals("preset-docs", WorkspaceItems.webId(key))
+        assertEquals(null, WorkspaceItems.webId("0:com.android.chrome/.Main"))
+
+        val mixed = listOf(WorkspaceProfile("study", "Study", listOf("0:com.android.chrome/.Main", key)))
+        assertEquals(mixed, WorkspaceCodec.decode(WorkspaceCodec.encode(mixed)))
+    }
 }
